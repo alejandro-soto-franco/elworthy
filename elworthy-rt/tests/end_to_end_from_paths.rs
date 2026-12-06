@@ -1,17 +1,16 @@
 //! End-to-end smoke test for the `from_paths` API.
 //!
-//! Simulates a batch of GBM trajectories with an external Euler driver
-//! (mimicking what a `pathwise`-style engine would produce), retains the
-//! full `(states, dws)` tensors, and then exercises every `from_paths`
-//! entry point against the **same** path batch:
+//! An external Euler driver simulates a batch of GBM trajectories (as a
+//! `pathwise`-style engine would) and keeps the full `(states, dws)`
+//! tensors. Every `from_paths` entry point then runs on the same batch:
 //!
 //! 1. `price_from_paths`                     -> E[X_T]
 //! 2. `bel_delta_constant_flow_from_paths`   -> d/dx0 E[X_T]
 //! 3. `bel_delta_tangent_from_paths`         -> d/dx0 E[X_T]
 //!
-//! Each Greek must match its analytic target within 4 stderr, and the
-//! two delta estimators (constant-flow and tangent-flow) must agree
-//! with each other within combined error, since they share path noise.
+//! Each Greek must match its analytic target within 4 stderr. The two
+//! delta estimators (constant-flow and tangent-flow) share path noise and
+//! must agree with each other within combined error.
 
 use elworthy_rt::from_paths::{
     bel_delta_constant_flow_from_paths, bel_delta_tangent_from_paths, price_from_paths,
@@ -89,14 +88,14 @@ fn smoke_pathwise_to_elworthy_gbm_full_api_coverage() {
 
     let batch = simulate_gbm_batch(x0, r, sigma, t, n_steps, n_paths, 0xE1_E1_E1);
 
-    // Sanity: path batch shape.
+    // Path batch shape.
     assert_eq!(batch.states.len(), n_paths);
     assert_eq!(batch.dws.len(), n_paths);
     assert_eq!(batch.states[0].len(), n_steps + 1);
     assert_eq!(batch.dws[0].len(), n_steps);
     assert_eq!(batch.terminals.len(), n_paths);
 
-    // --- API surface 1: plain price ---
+    // API surface 1: plain price
     let price = price_from_paths(&batch.terminals, |x| x);
     let expected_price = x0 * (r * t).exp();
     let price_tol = 4.0 * price.stderr + 1e-3;
@@ -108,7 +107,7 @@ fn smoke_pathwise_to_elworthy_gbm_full_api_coverage() {
         price.stderr,
     );
 
-    // --- API surface 2: constant-flow BEL delta ---
+    // API surface 2: constant-flow BEL delta
     let cf = bel_delta_constant_flow_from_paths(
         &batch.terminals,
         &batch.w_terminals,
@@ -126,14 +125,14 @@ fn smoke_pathwise_to_elworthy_gbm_full_api_coverage() {
         cf.delta.stderr,
     );
 
-    // The price returned by the BEL constant-flow driver is the same
-    // Monte Carlo mean as price_from_paths, computed from the same terminals.
+    // The BEL constant-flow driver returns the same Monte Carlo mean as
+    // price_from_paths, from the same terminals.
     assert!(
         (cf.price.mean - price.mean).abs() < 1e-12,
         "constant-flow price should match price_from_paths exactly",
     );
 
-    // --- API surface 3: tangent-flow BEL delta ---
+    // API surface 3: tangent-flow BEL delta
     let tf = bel_delta_tangent_from_paths(
         &batch.states,
         &batch.dws,
@@ -153,9 +152,8 @@ fn smoke_pathwise_to_elworthy_gbm_full_api_coverage() {
         tf.delta.stderr,
     );
 
-    // Cross-check: constant-flow and tangent-flow estimators, driven by
-    // the same underlying paths, must agree within combined stderr. This
-    // is the strongest consistency check since both are unbiased for GBM.
+    // The constant-flow and tangent-flow estimators run on the same paths
+    // and must agree within combined stderr. Both are unbiased for GBM.
     let combined = 4.0 * (cf.delta.stderr + tf.delta.stderr) + 1e-3;
     assert!(
         (cf.delta.mean - tf.delta.mean).abs() < combined,
@@ -179,10 +177,9 @@ fn smoke_pathwise_to_elworthy_gbm_full_api_coverage() {
     );
 }
 
-/// Non-smooth payoff smoke: a hard call `max(X_T - K, 0)` is **outside**
-/// the Expr AST (no piecewise ops), but the `from_paths` API takes a
-/// Rust closure so we can plug it in directly. This is the main reason
-/// the external-trajectory API exists.
+/// Non-smooth payoff: the hard call `max(X_T - K, 0)` lies outside the Expr
+/// AST, which has no piecewise ops. The `from_paths` API takes a Rust
+/// closure and accepts it directly.
 #[test]
 fn smoke_hard_call_payoff_runs_end_to_end() {
     let x0 = 100.0;
@@ -206,12 +203,12 @@ fn smoke_hard_call_payoff_runs_end_to_end() {
         sigma * x0,
     );
 
-    // Black-Scholes call price / delta for reference.
+    // Black-Scholes call price and delta.
     let phi = |z: f64| 0.5 * (1.0 + libm::erf(z / std::f64::consts::SQRT_2));
     let d1 = ((x0 / k).ln() + (r + 0.5 * sigma * sigma) * t) / (sigma * t.sqrt());
     let d2 = d1 - sigma * t.sqrt();
-    // Undiscounted: MC here computes E[max(X_T - K, 0)] directly, not
-    // e^{-rT} E[...]. Multiply BS formulas by e^{rT} to match.
+    // The Monte Carlo computes the undiscounted E[max(X_T - K, 0)], so the
+    // BS formulas are multiplied by e^{rT}.
     let disc = (r * t).exp();
     let bs_price = disc * (x0 * phi(d1) - k * (-r * t).exp() * phi(d2));
     let bs_delta = disc * phi(d1);

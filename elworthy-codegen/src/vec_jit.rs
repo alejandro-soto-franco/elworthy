@@ -14,10 +14,10 @@
 //! - `time` is shared across lanes (broadcast by the kernel).
 //! - `out[0]` and `out[1]` are the two per-lane scalar outputs.
 //!
-//! Transcendental `Fun` variants (`Exp`, `Log`, `Sin`, `Cos`) are
-//! evaluated per lane via libm: each lane is extracted, dispatched to
-//! the imported libm symbol, and the results reassembled into a F64X2.
-//! `Sqrt` stays on the native CLIF vector op.
+//! The transcendental `Fun` variants (`Exp`, `Log`, `Sin`, `Cos`) run per
+//! lane through libm: each lane is extracted, passed to the imported libm
+//! symbol and reassembled into an F64X2. `Sqrt` uses the native CLIF
+//! vector op.
 
 use crate::jit::{CodegenError, KernelShape, LengthError};
 use cranelift::prelude::*;
@@ -42,8 +42,8 @@ impl VectorKernel {
 
     /// JIT-compile `expr` into a two-lane SIMD kernel.
     ///
-    /// All `Fun` variants are supported; transcendentals are scalarised
-    /// per lane and dispatched to libm, matching the scalar kernel.
+    /// All `Fun` variants are supported. Transcendentals run per lane
+    /// through libm, as in the scalar kernel.
     pub fn compile(expr: &Expr, shape: KernelShape) -> Result<Self, CodegenError> {
         validate_shape(expr, &shape)?;
 

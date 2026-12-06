@@ -3,57 +3,53 @@
 [![crates.io](https://img.shields.io/crates/v/elworthy-rt.svg)](https://crates.io/crates/elworthy-rt)
 [![docs.rs](https://docs.rs/elworthy-rt/badge.svg)](https://docs.rs/elworthy-rt)
 
-Monte Carlo runtime for elworthy: SDE integration schemes, Malliavin Greek drivers, RNG, and kernel dispatch.
+Monte Carlo runtime for elworthy: SDE integration schemes, Malliavin Greek drivers, RNG and kernel dispatch.
 
-Part of the [**elworthy**](https://github.com/alejandro-soto-franco/elworthy) workspace: a Rust JIT compiler that specialises Bismut-Elworthy-Li formulas into SIMD kernels for unbiased Monte Carlo Greeks on non-stationary SDEs.
+Part of the [elworthy](https://github.com/alejandro-soto-franco/elworthy) workspace, a Rust JIT compiler for Bismut-Elworthy-Li Monte Carlo Greeks.
 
-## What it provides
+## Scheme drivers
 
-### Scheme drivers
+- `euler_scalar_interp` runs the tree-walking interpreter for JIT cross-checks and debugging.
+- `euler_scalar_jit` and `euler_scalar_jit_cached` run Cranelift-compiled Euler-Maruyama on scalar SDEs. The cached variant reuses compiled kernels across parameter sweeps through `&mut KernelCache`.
+- `milstein_scalar_jit` is the strong-order-1 Milstein scheme with the `0.5 * sigma * sigma' * (dW^2 - dt)` correction. It lowers discretisation bias on non-Lipschitz diffusions.
+- `euler_scalar_simd` is the two-lane Euler driver (`f64x2`). It rounds the path count up to a multiple of `VectorKernel::LANES`.
+- `euler_multi_jit` integrates SDE systems described by `MultiSde { mu, sigma, payoff, nonneg_state }` and clamps variance components by full truncation.
 
-- `euler_scalar_interp`: tree-walking interpreter, used for JIT cross-checks and debugging.
-- `euler_scalar_jit`, `euler_scalar_jit_cached`: Cranelift-JIT Euler-Maruyama on scalar SDEs; the cached variant reuses compiled kernels across parameter sweeps via `&mut KernelCache`.
-- `milstein_scalar_jit`: strong-order-1 Milstein with the `0.5 * sigma * sigma' * (dW^2 - dt)` correction, for reduced discretisation bias on non-Lipschitz diffusions.
-- `euler_scalar_simd`: two-lane vectorised Euler driver (`f64x2`), rounding path count up to a multiple of `VectorKernel::LANES`.
-- `euler_multi_jit`: multi-dimensional Euler driver for SDE systems via `MultiSde { mu, sigma, payoff, nonneg_state }`. Full-truncation clamp on variance components.
+## Greek drivers
 
-### Greek drivers
+- `euler_scalar_jit_delta_bel` is the Bismut-Elworthy-Li delta with the constant-flow weight, exact for GBM and ABM.
+- `euler_scalar_jit_delta_bel_antithetic` adds antithetic variance reduction.
+- `euler_scalar_jit_delta_bel_parallel` runs on rayon. Each worker compiles its own kernel copies and seeds are stream-split for reproducibility.
+- `euler_scalar_jit_delta_tangent` is the tangent-flow BEL delta for any scalar SDE. It differentiates `mu` and `sigma` symbolically and advances `(X, Y, pi)` under a shared Brownian increment.
+- `euler_scalar_jit_param_greek` is the pathwise `d/dtheta_i E[f(X_T)]` for smooth payoffs on scalar SDEs.
+- `euler_multi_jit_pathwise_delta` is the pathwise delta for multi-dimensional SDEs such as Heston. It compiles the full Jacobian, advances the tangent-flow column with the state and floors variance-type components at a small epsilon.
+- `gbm_malliavin_param_greek` uses the likelihood-ratio weights for GBM parameter Greeks, `pi_r = W_T/sigma` and `pi_sigma = W_T^2/(sigma T) - W_T - 1/sigma`. The weights are unbiased on digitals and barriers, where the pathwise estimator returns zero. `derivations/` has the SymPy check.
 
-- `euler_scalar_jit_delta_bel`: Bismut-Elworthy-Li delta with the constant-flow weight (exact for GBM / ABM).
-- `euler_scalar_jit_delta_bel_antithetic`: same driver with antithetic-variate variance reduction.
-- `euler_scalar_jit_delta_bel_parallel`: rayon-parallel BEL delta. Each worker compiles its own kernel copies; stream-split seeds keep runs reproducible.
-- `euler_scalar_jit_delta_tangent`: general tangent-flow BEL delta for arbitrary scalar SDEs. Symbolically differentiates `mu`, `sigma`; advances `(X, Y, pi)` under a shared Brownian increment.
-- `euler_scalar_jit_param_greek`: pathwise `d/dtheta_i E[f(X_T)]` for smooth payoffs on scalar SDEs.
-- `euler_multi_jit_pathwise_delta`: pathwise delta for multi-dim SDEs (Heston). JIT-compiles the full Jacobian and advances the tangent-flow column alongside the state; epsilon floor on variance-type components.
-- `gbm_malliavin_param_greek`: likelihood-ratio Malliavin weights for GBM parameter Greeks (`pi_r = W_T/sigma`, `pi_sigma = W_T^2/(sigma T) - W_T - 1/sigma`). Unbiased on non-smooth payoffs (digitals, barriers) where pathwise returns zero. SymPy-verified in `derivations/`.
+## Estimators on external paths
 
-### From-paths estimators (use your own path simulator)
+The `from_paths` module takes terminal states and Brownian values from the caller's own simulator, for example [`pathwise-core`](https://crates.io/crates/pathwise-core).
 
-The `from_paths` module accepts externally-generated path data so callers can drive simulation with their own stack (e.g. [`pathwise-core`](https://crates.io/crates/pathwise-core)) and hand elworthy the terminal states + Brownian values:
+- `bel_delta_constant_flow_from_paths` takes `(terminal_states, brownian_terminal, payoff_closure, horizon, sigma_at_x0)` and is exact for GBM and ABM. The payoff is any `Fn(f64) -> f64`; digitals and barriers need no symbolic `Expr`.
+- `bel_delta_tangent_from_paths` takes full paths, Brownian increments and closures for `sigma`, `mu'` and `sigma'`.
 
-- `bel_delta_constant_flow_from_paths`: constant-flow BEL delta from `(terminal_states, brownian_terminal, payoff_closure, horizon, sigma_at_x0)`. Exact for GBM / ABM. `payoff` is any `Fn(f64) -> f64` so hard digitals and barriers compose directly without going through the symbolic Expr AST.
-- `bel_delta_tangent_from_paths`: general tangent-flow BEL delta from full paths + Brownian increments + closures for `sigma`, `mu'`, `sigma'`.
+## Caching and CPU detection
 
-### Caching and CPU detection
-
-- `Estimate { mean, stderr, n_paths }` + `PriceAndDelta`.
-- `KernelCache` (in-memory, structural-hash keyed) and `DiskCache` (persisted AST at `$ELWORTHY_CACHE_DIR` / `$XDG_CACHE_HOME/elworthy/`).
-- `cpu::has_avx2`, `preferred_f64_lanes`: runtime SIMD-width detection; scaffolds the feature-gated `simd_avx2` path for a future `VectorKernel4`.
+- `Estimate { mean, stderr, n_paths }` and `PriceAndDelta` are the result types.
+- `KernelCache` is in-memory and keyed by structural hash. `DiskCache` persists the AST at `$ELWORTHY_CACHE_DIR` or `$XDG_CACHE_HOME/elworthy/`.
+- `cpu::has_avx2` and `preferred_f64_lanes` detect the SIMD width at runtime for the feature-gated `simd_avx2` path.
 
 ## RNG
 
-Seeded xoshiro256++ uniform stream, standard-normal increments via `rand_distr`. The PRNG algorithm and seed-splitting strategy are frozen across compiler versions so a given `(seed, n_paths, n_steps)` yields byte-identical Brownian paths.
+The generator is seeded xoshiro256++ with standard-normal increments from `rand_distr`. The algorithm and the seed-splitting strategy are fixed across compiler versions, so a given `(seed, n_paths, n_steps)` yields identical Brownian paths.
 
 ## Benchmarks
-
-Criterion + the internal `#[ignore]`d benchmark test:
 
 ```bash
 cargo bench -p elworthy-rt
 cargo test --release -p elworthy-rt --test benchmark -- --nocapture --ignored
 ```
 
-Compares interpreter, scalar JIT, SIMD JIT, BEL delta, multi-dim Heston. See [`BENCHMARK.md`](../BENCHMARK.md) for numbers. Under SELinux `enforcing` the JIT path needs `execmem`; see the root README for workarounds.
+The benchmarks compare the interpreter, scalar JIT, SIMD JIT, BEL delta and multi-dimensional Heston. [`BENCHMARK.md`](../BENCHMARK.md) lists the numbers. The JIT path needs `execmem` under SELinux `enforcing`, and the root README lists workarounds.
 
 ## Licence
 

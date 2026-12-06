@@ -1,30 +1,28 @@
-//! Estimators that consume **externally-generated** trajectories.
+//! Estimators over externally generated trajectories.
 //!
-//! These entry points let callers drive the Monte Carlo engine (e.g.
-//! [`pathwise`](https://crates.io/crates/pathwise-core)) and hand the
-//! resulting path data to elworthy for Greek estimation, so elworthy
-//! becomes a pure estimator layer with no path-simulation of its own.
+//! The caller simulates paths with its own engine (for example
+//! [`pathwise`](https://crates.io/crates/pathwise-core)) and passes the
+//! path data here for Greek estimation. These functions do no path
+//! simulation.
 //!
-//! The input contract is minimal: for the constant-flow BEL delta we
-//! only need the terminal state `X_T` and the terminal Brownian value
-//! `W_T = sum_k dW_k` per path. For the general tangent-flow case we
-//! need the full path and the Brownian increments.
+//! The constant-flow BEL delta needs the terminal state `X_T` and the
+//! terminal Brownian value `W_T = sum_k dW_k` per path. The general
+//! tangent-flow case needs the full path and the Brownian increments.
 //!
-//! Payoff is a `Fn(f64) -> f64` closure so callers can plug in anything
-//! (digitals, barriers, custom callables) without going through the
-//! symbolic `Expr` AST.
+//! The payoff is a `Fn(f64) -> f64` closure, so digitals, barriers and
+//! other callables need no symbolic `Expr`.
 
 use crate::{finalise, Estimate, PriceAndDelta};
 
-/// Bismut-Elworthy-Li constant-flow delta from externally-generated
+/// Bismut-Elworthy-Li constant-flow delta from externally generated
 /// terminal states and terminal Brownian values.
 ///
 /// ```text
 /// delta = E[ f(X_T) * W_T / (T * sigma(X_0)) ]
 /// ```
 ///
-/// This is exact for GBM (`sigma = s*X`) and ABM (`sigma = const`).
-/// For other scalar SDEs use [`bel_delta_tangent_from_paths`].
+/// The estimator is exact for GBM (`sigma = s*X`) and ABM (`sigma = const`).
+/// Other scalar SDEs need [`bel_delta_tangent_from_paths`].
 ///
 /// # Panics
 /// Panics if `terminal_states.len() != brownian_terminal.len()` or
@@ -70,24 +68,23 @@ where
     }
 }
 
-/// Bismut-Elworthy-Li general tangent-flow delta from externally-generated
+/// Bismut-Elworthy-Li general tangent-flow delta from externally generated
 /// full paths.
 ///
 /// Accepts per-path arrays of state values `states[k][0..=n_steps]` and
-/// Brownian increments `dws[k][0..n_steps]`, plus closures for `sigma(x)`,
-/// `mu'(x)`, and `sigma'(x)` so the caller can describe any scalar SDE
-/// without touching the Expr AST. The estimator advances a tangent `Y`
-/// alongside the path and accumulates
+/// Brownian increments `dws[k][0..n_steps]`, and closures for `sigma(x)`,
+/// `mu'(x)` and `sigma'(x)`, which describe any scalar SDE without the
+/// `Expr` AST. The estimator advances a tangent `Y` alongside the path and
+/// accumulates
 ///
 /// ```text
 /// pi_k = (1/T) sum_k (Y_k / sigma(X_k)) * dW_k,
 /// dY   = mu'(X) Y dt + sigma'(X) Y dW,   Y_0 = 1.
 /// ```
 ///
-/// Note that we do **not** re-simulate the state from `dws`: we consume
-/// the caller's `states[k][i]` as-is so any integrator choice
-/// (Euler/Milstein/SRI1.5) is honoured. We only reconstruct `Y` here,
-/// under Euler, since `Y` is an estimator-side quantity.
+/// The function does not re-simulate the state from `dws`. It reads the
+/// caller's `states[k][i]` unchanged, so any integrator (Euler, Milstein,
+/// SRI1.5) is honoured, and reconstructs only `Y`, under Euler.
 ///
 /// # Panics
 /// Panics if any per-path `states[k]` does not have length `n_steps + 1`,
@@ -165,9 +162,8 @@ where
     }
 }
 
-/// Plain Monte Carlo price estimate from externally-generated terminal
-/// states. Included for symmetry so callers can get a `(price, delta)`
-/// pair from a single path batch without re-simulating.
+/// Plain Monte Carlo price estimate from externally generated terminal
+/// states. It gives a `(price, delta)` pair from one path batch.
 pub fn price_from_paths<F>(terminal_states: &[f64], payoff: F) -> Estimate
 where
     F: Fn(f64) -> f64,
@@ -191,10 +187,9 @@ mod tests {
     use rand_distr::StandardNormal;
     use rand_xoshiro::Xoshiro256PlusPlus;
 
-    /// Generate GBM paths externally (mimicking what pathwise would give
-    /// us) and hand the terminals + W_T to the constant-flow BEL
-    /// estimator. Result must match the analytic delta d/dx0 E[X_T] =
-    /// exp(rT) within 4 stderr.
+    /// GBM paths generated outside the crate (as pathwise would) pass their
+    /// terminals and W_T to the constant-flow BEL estimator. The result
+    /// matches the analytic delta d/dx0 E[X_T] = exp(rT) within 4 stderr.
     #[test]
     fn constant_flow_from_paths_matches_analytic_gbm_delta() {
         let x0 = 100.0;
@@ -241,8 +236,8 @@ mod tests {
         );
     }
 
-    /// Tangent-flow from-paths API reproduces the same answer on GBM,
-    /// using closures for sigma, mu', sigma'.
+    /// The tangent-flow from-paths API gives the same answer on GBM from
+    /// closures for sigma, mu' and sigma'.
     #[test]
     fn tangent_flow_from_paths_matches_analytic_gbm_delta() {
         let x0 = 100.0;

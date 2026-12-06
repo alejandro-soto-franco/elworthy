@@ -1,8 +1,7 @@
 """End-to-end smoke: simulate GBM in NumPy, get BEL delta via elworthy.
 
-This test is the Python mirror of
-`elworthy-rt/tests/end_to_end_from_paths.rs`. Same math, same analytic
-target, same tolerance model.
+The test mirrors `elworthy-rt/tests/end_to_end_from_paths.rs` with the
+same analytic target and tolerance model.
 """
 
 import numpy as np
@@ -83,7 +82,7 @@ def test_tangent_flow_weights_match_constant_flow_on_gbm():
     delta_tf = float((X_T * w_tf).mean())
     expected = float(np.exp(r * T))
 
-    # Both estimators run on the same path batch, so they should agree
+    # Both estimators run on the same path batch and must agree
     # within combined stderr.
     stderr_cf = float((X_T * w_cf).std(ddof=0) / np.sqrt(n_paths))
     stderr_tf = float((X_T * w_tf).std(ddof=0) / np.sqrt(n_paths))

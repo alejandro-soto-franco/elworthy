@@ -5,19 +5,17 @@
 
 Symbolic expression AST for elworthy.
 
-Part of the [**elworthy**](https://github.com/alejandro-soto-franco/elworthy) workspace: a Rust JIT compiler that specialises Bismut-Elworthy-Li formulas into SIMD kernels for unbiased Monte Carlo Greeks on non-stationary SDEs.
+Part of the [elworthy](https://github.com/alejandro-soto-franco/elworthy) workspace, a Rust JIT compiler for Bismut-Elworthy-Li Monte Carlo Greeks.
 
-## What it provides
+## Contents
 
-- `Expr`: a tagged tree of arithmetic nodes (`Const`, `Var`, `Add`, `Mul`, `Pow`, `Fun`).
-- `Var`: typed leaf variables for SDE state, time, model parameters, Brownian increments, and the accumulated Malliavin weight.
-- `Fun`: the transcendental-function set the codegen backend supports (`exp`, `log`, `sin`, `cos`, `sqrt`).
-- Operator overloads (`+`, `-`, `*`, unary `-`) so SDE coefficients read close to their mathematical form.
-- `simplify`: constant folding and identity-rule reduction.
+- `Expr` is a tagged tree of arithmetic nodes (`Const`, `Var`, `Add`, `Mul`, `Pow`, `Fun`).
+- `Var` is a typed leaf for SDE state, time, model parameters, Brownian increments and the accumulated Malliavin weight.
+- `Fun` lists the transcendental functions the code generator supports (`exp`, `log`, `sin`, `cos`, `sqrt`).
+- Operator overloads (`+`, `-`, `*`, unary `-`) keep SDE coefficients close to their mathematical form.
+- `simplify` performs constant folding and identity-rule reduction.
 
-## Design notes
-
-Common subexpressions are structurally shared via `Arc<Expr>` so that CSE and differentiation can reuse subtrees without cloning. The enum is intentionally small: higher-level constructs (matrices, vectors, conditionals) are built on top rather than added as variants.
+`Arc<Expr>` shares subtrees, and common-subexpression elimination and differentiation reuse them without cloning. The enum is small, and matrices, vectors and conditionals are built on top of it.
 
 ## Example
 

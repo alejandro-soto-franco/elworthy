@@ -3,9 +3,9 @@
 //! The produced function has signature (with native pointer width)
 //! `fn(state: *const f64, params: *const f64, time: f64, dw: *const f64) -> f64`.
 //!
-//! All transcendentals (`exp`, `log`, `sin`, `cos`) are dispatched through
-//! libm via imported symbols so the JIT does not depend on Cranelift growing
-//! elementary-function intrinsics. `sqrt` lowers to the native CLIF op.
+//! The transcendentals `exp`, `log`, `sin` and `cos` call libm through
+//! imported symbols, since Cranelift has no elementary-function intrinsics.
+//! `sqrt` lowers to the native CLIF op.
 
 use cranelift::prelude::*;
 use cranelift_jit::{JITBuilder, JITModule};
@@ -29,7 +29,7 @@ pub enum CodegenError {
     },
 }
 
-/// Shape descriptor captured at compile time so `call` can validate inputs.
+/// Shape descriptor recorded at compile time for input validation in `call`.
 #[derive(Debug, Clone, Copy)]
 pub struct KernelShape {
     pub n_state: usize,
@@ -236,7 +236,7 @@ fn lower(b: &mut FunctionBuilder, e: &Expr, ctx: &LowerCtx) -> Value {
         Expr::Const(x) => b.ins().f64const(*x),
         Expr::Var(Var::Time) => ctx.time,
         Expr::Var(Var::Weight) => {
-            // Weight is not an input of the scalar kernel; defensive zero.
+            // Weight is not an input of the scalar kernel.
             b.ins().f64const(0.0)
         }
         Expr::Var(Var::State(i)) => {
@@ -349,8 +349,7 @@ fn validate_shape(expr: &Expr, shape: &KernelShape) -> Result<(), CodegenError> 
     }
 }
 
-// libm trampolines with stable extern symbol names so the JIT can look them
-// up by string.
+// libm trampolines with fixed extern symbol names for lookup by string.
 extern "C" fn sym_exp(x: f64) -> f64 {
     libm::exp(x)
 }

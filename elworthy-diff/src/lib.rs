@@ -1,7 +1,7 @@
 //! Symbolic differentiation for elworthy expression trees.
 //!
-//! Produces partial derivatives with respect to any `Var`. The output is a
-//! new `Expr` that downstream stages simplify, CSE, and lower.
+//! Produces partial derivatives with respect to any `Var`. The output is an
+//! `Expr` that downstream stages simplify, deduplicate and lower.
 
 use elworthy_expr::{Expr, Fun, Var};
 use std::sync::Arc;

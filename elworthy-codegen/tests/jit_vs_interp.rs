@@ -1,8 +1,8 @@
 //! Property test: the Cranelift JIT must agree with the scalar interpreter
 //! on every randomly generated expression, within floating-point tolerance.
 //!
-//! This is the central correctness contract for elworthy-codegen: if it
-//! passes, the JIT can be used anywhere the interpreter could.
+//! This is the correctness contract of elworthy-codegen: the JIT can stand
+//! in for the interpreter.
 
 use elworthy_codegen::{eval, KernelShape, ScalarKernel};
 use elworthy_expr::{Expr, Fun, Var};

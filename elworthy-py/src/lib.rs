@@ -1,17 +1,16 @@
 //! PyO3 bindings for elworthy.
 //!
-//! Two-tier API, mirroring `pathwise-sde`'s split:
+//! The API has two tiers, as in `pathwise-sde`:
 //!
-//! - **Low-level (power users):** `bel_weights(states, dws, ...)` returns
-//!   a NumPy array of per-path Malliavin weights. Users multiply by any
-//!   vectorised payoff in NumPy / PyTorch / JAX to get the Greek:
-//!   `delta = (f(X_T) * w).mean()`. This also makes elworthy
-//!   autodiff-compatible: Torch/JAX can backprop through the product for
-//!   second-order Greeks.
+//! - Low level: `bel_weights(states, dws, ...)` returns a NumPy array of
+//!   per-path Malliavin weights. Multiplying by a vectorised payoff in
+//!   NumPy, PyTorch or JAX gives the Greek, `delta = (f(X_T) * w).mean()`.
+//!   Torch and JAX can differentiate through the product for second-order
+//!   Greeks.
 //!
-//! - **High-level (defaults):** `price_and_delta_gbm(...)` simulates and
-//!   returns `(price, delta, price_stderr, delta_stderr)` directly for
-//!   the standard GBM setup, so quick exploratory work needs one call.
+//! - High level: `price_and_delta_gbm(...)` simulates the standard GBM
+//!   setup and returns `(price, delta, price_stderr, delta_stderr)` in one
+//!   call.
 
 use numpy::{IntoPyArray, PyArray1, PyReadonlyArray1, PyReadonlyArray2};
 use pyo3::exceptions::PyValueError;
@@ -19,8 +18,7 @@ use pyo3::prelude::*;
 
 use elworthy_rt::from_paths::{bel_delta_constant_flow_from_paths, price_from_paths};
 
-/// Low-level: compute per-path Bismut-Elworthy-Li **constant-flow**
-/// weights for a scalar SDE.
+/// Per-path Bismut-Elworthy-Li constant-flow weights for a scalar SDE.
 ///
 /// Returns a 1-D NumPy array `w[k] = W_T_k / (T * sigma(X_0))` of length
 /// `n_paths`. Multiply by a vectorised payoff in NumPy/Torch/JAX:
@@ -30,8 +28,8 @@ use elworthy_rt::from_paths::{bel_delta_constant_flow_from_paths, price_from_pat
 /// delta = (np.maximum(X_T - K, 0.0) * w).mean()
 /// ```
 ///
-/// Use this when `sigma(X) = s*X` (GBM) or `sigma = const` (ABM); for
-/// general scalar SDEs use `bel_weights_tangent_flow`.
+/// The weights are exact for `sigma(X) = s*X` (GBM) and `sigma = const`
+/// (ABM). General scalar SDEs need `bel_weights_tangent_flow`.
 #[pyfunction]
 #[pyo3(signature = (w_terminals, horizon, sigma_at_x0))]
 fn bel_weights_constant_flow<'py>(
@@ -55,16 +53,15 @@ fn bel_weights_constant_flow<'py>(
     Ok(out.into_pyarray(py))
 }
 
-/// Low-level: compute per-path Bismut-Elworthy-Li **tangent-flow**
-/// weights for a scalar SDE.
+/// Per-path Bismut-Elworthy-Li tangent-flow weights for a scalar SDE.
 ///
 /// Inputs:
 /// - `states`: shape `(n_paths, n_steps + 1)`, state values along each path.
 /// - `dws`: shape `(n_paths, n_steps)`, Brownian increments.
 /// - `sigma`, `d_mu_dx`, `d_sigma_dx`: arrays shape `(n_paths, n_steps)`
-///   of coefficient values evaluated at each pre-update state. Passing
-///   these as arrays (rather than callables) keeps the hot loop in Rust
-///   and avoids the GIL-per-step penalty of Python callbacks.
+///   of coefficient values at each pre-update state. Arrays keep the hot
+///   loop in Rust and avoid a GIL acquisition per step for Python
+///   callbacks.
 /// - `horizon`: T.
 ///
 /// Returns a 1-D NumPy array of per-path weights `pi_k`.
@@ -135,14 +132,13 @@ fn bel_weights_tangent_flow<'py>(
     Ok(out.into_pyarray(py))
 }
 
-/// Low-level (parallel): same as [`bel_weights_tangent_flow`] but runs
-/// the per-path loop across a rayon thread pool, releasing the GIL for
-/// the duration. Recommended whenever `n_paths * n_steps` is large
-/// enough to amortise thread spawn cost (~10^5 path-steps or more).
+/// Parallel version of [`bel_weights_tangent_flow`]. The per-path loop
+/// runs on a rayon thread pool with the GIL released. Thread start-up
+/// costs less than the work from about 10^5 path-steps.
 ///
-/// Uses `rayon::current_num_threads()` by default. Bound threads via
-/// `RAYON_NUM_THREADS` or by building a custom `rayon::ThreadPoolBuilder`
-/// in Rust.
+/// The thread count defaults to `rayon::current_num_threads()`. Set it
+/// with `RAYON_NUM_THREADS` or a custom `rayon::ThreadPoolBuilder` in
+/// Rust.
 #[pyfunction]
 #[pyo3(signature = (states, dws, sigma, d_mu_dx, d_sigma_dx, horizon))]
 #[allow(clippy::too_many_arguments)]
@@ -191,14 +187,13 @@ fn bel_weights_tangent_flow_parallel<'py>(
     let dt = horizon / n_steps as f64;
     let inv_t = 1.0 / horizon;
 
-    // Release the GIL so rayon workers can run in parallel with any
-    // other Python thread. Returns Result so we can propagate a
-    // division-by-zero error without panicking across the FFI boundary.
+    // Release the GIL so rayon workers run alongside other Python threads.
+    // The closure returns a Result so a division by zero propagates as an
+    // error and does not panic across the FFI boundary.
     let out: Result<Vec<f64>, String> = py.allow_threads(|| {
         let n_threads = rayon::current_num_threads().max(1);
-        // Chunk paths into ~n_threads work units to amortise per-task
-        // overhead (prange-style scheduling). For small n_paths or huge
-        // n_threads this still works: chunk_size >= 1.
+        // Split paths into about n_threads work units (prange-style
+        // scheduling). chunk_size is at least 1.
         let chunk_size = n_paths.div_ceil(n_threads).max(1);
         let mut buf = vec![0.0f64; n_paths];
         let chunks: Vec<(usize, &mut [f64])> = buf
@@ -235,9 +230,7 @@ fn bel_weights_tangent_flow_parallel<'py>(
     }
 }
 
-/// Low-level: plain Monte Carlo mean and stderr from terminal payoff
-/// samples. Provided for symmetry so NumPy users do not have to write
-/// their own variance accumulator.
+/// Plain Monte Carlo mean and stderr from terminal payoff samples.
 #[pyfunction]
 fn price_from_samples<'py>(
     _py: Python<'py>,
@@ -248,13 +241,12 @@ fn price_from_samples<'py>(
     Ok((est.mean, est.stderr))
 }
 
-/// High-level: GBM constant-flow BEL delta. Takes terminal states and
-/// terminal Brownian values (as NumPy) plus a built-in payoff name, and
-/// returns `(price, delta, price_stderr, delta_stderr)`.
+/// GBM constant-flow BEL delta. Takes terminal states and terminal
+/// Brownian values as NumPy arrays and a built-in payoff name. Returns
+/// `(price, delta, price_stderr, delta_stderr)`.
 ///
 /// `payoff` is one of `"identity"`, `"call"`, `"put"`, `"digital_call"`.
-/// For arbitrary payoffs, use `bel_weights_constant_flow` and compose
-/// in NumPy.
+/// Other payoffs compose in NumPy with `bel_weights_constant_flow`.
 #[pyfunction]
 #[pyo3(signature = (terminal_states, w_terminals, horizon, sigma_at_x0, payoff, strike=0.0))]
 fn price_and_delta_constant_flow(
@@ -309,9 +301,9 @@ fn price_and_delta_constant_flow(
     ))
 }
 
-/// High-level: GBM tangent-flow BEL delta over full path batches.
-/// Accepts `(states, dws)` and the three coefficient fields and returns
-/// `(price, delta, price_stderr, delta_stderr)` for a built-in payoff.
+/// GBM tangent-flow BEL delta over full path batches. Takes `(states,
+/// dws)` and the three coefficient fields and returns `(price, delta,
+/// price_stderr, delta_stderr)` for a built-in payoff.
 #[pyfunction]
 #[pyo3(signature = (states, dws, sigma_field, d_mu_dx_field, d_sigma_dx_field, horizon, payoff, strike=0.0))]
 #[allow(clippy::too_many_arguments)]
@@ -339,9 +331,8 @@ fn price_and_delta_tangent_flow(
         ));
     }
 
-    // Repack as Vec<Vec<f64>> for the core API (which takes owned nested
-    // vecs). For very hot workflows the low-level bel_weights API avoids
-    // this copy and is usually what callers want anyway.
+    // Repack as Vec<Vec<f64>> for the core API, which takes owned nested
+    // vecs. The low-level bel_weights API avoids this copy.
     let states_v: Vec<Vec<f64>> = (0..n_paths)
         .map(|k| (0..=n_steps).map(|i| s[[k, i]]).collect())
         .collect();
@@ -349,10 +340,9 @@ fn price_and_delta_tangent_flow(
         .map(|k| (0..n_steps).map(|i| dw[[k, i]]).collect())
         .collect();
 
-    // We cannot plug the pre-evaluated coefficient arrays directly into
-    // the closure-based API; instead we index into them via a k, i
-    // counter threaded through the closure. Keep it simple: evaluate
-    // in-place here using the low-level tangent-flow kernel.
+    // The closure-based core API cannot take the pre-evaluated coefficient
+    // arrays, so the loop below applies the low-level tangent-flow kernel
+    // in place.
     let dt = horizon / n_steps as f64;
     let inv_t = 1.0 / horizon;
 

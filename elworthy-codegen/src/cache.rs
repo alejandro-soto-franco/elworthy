@@ -1,14 +1,12 @@
 //! In-memory cache of JIT-compiled scalar kernels keyed on `(expr_hash,
 //! shape)`.
 //!
-//! A calibration loop typically re-evaluates the same symbolic SDE
-//! coefficients thousands of times with different parameter values.
-//! Re-compiling each call wastes milliseconds per kernel; this cache
-//! elides that work.
+//! A calibration loop re-evaluates the same symbolic SDE coefficients
+//! with different parameter values. The cache skips the recompilation
+//! for each call.
 //!
-//! The cache is single-threaded by design; wrap it in `Arc<Mutex<_>>` if
-//! you need to share compiled kernels across threads. A disk-backed tier
-//! can be layered on top later.
+//! The cache is single-threaded because JIT modules are not `Send`. Wrap
+//! it in `Arc<Mutex<_>>` to share compiled kernels across threads.
 
 use crate::hash::expr_hash;
 use crate::jit::{CodegenError, KernelShape, ScalarKernel};
@@ -44,11 +42,10 @@ impl KernelCache {
         Self::default()
     }
 
-    /// Return the compiled kernel for `expr`, compiling on first miss.
+    /// Return the compiled kernel for `expr`. A miss compiles it.
     ///
-    /// The returned `Rc` is cheap to clone; the underlying `JITModule`
-    /// lives until the last `Rc` is dropped. Cache is single-threaded by
-    /// design (JIT modules are not `Send`).
+    /// The returned `Rc` is cheap to clone. The underlying `JITModule`
+    /// lives until the last `Rc` is dropped.
     pub fn get_or_compile(
         &mut self,
         expr: &Expr,

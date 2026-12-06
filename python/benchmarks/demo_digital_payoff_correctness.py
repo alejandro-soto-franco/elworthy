@@ -5,15 +5,15 @@ returns
 
     d/dx0 E[f(X_T)] = E[f'(X_T) * dX_T/dx0],
 
-and f'(X_T) is a Dirac delta at K which is **zero with probability one**
-on any sampled path. So the Monte Carlo estimator converges to 0 — but
-the true delta is strictly positive.
+and f'(X_T) is a Dirac delta at K, which is zero with probability one on
+a sampled path. The Monte Carlo estimator converges to 0 and the true
+delta is strictly positive.
 
-elworthy's Bismut-Elworthy-Li weight bypasses f' entirely:
+The Bismut-Elworthy-Li weight does not use f':
 
     d/dx0 E[f(X_T)] = E[f(X_T) * pi],   pi = W_T / (T * sigma(X_0)),
 
-which is unbiased for any square-integrable payoff including digitals.
+and is unbiased for any square-integrable payoff, digitals included.
 
 Run::
 
@@ -37,9 +37,8 @@ def _phi(z: float) -> float:
 def bs_digital_call_delta(s: float, k: float, r: float, sigma: float, t: float) -> float:
     """Risk-neutral analytic delta of a digital (cash-or-nothing) call.
 
-    Computed in the **undiscounted** convention so it matches the
-    Monte Carlo expectation E[1{X_T > K}], which is what both
-    estimators below report.
+    The undiscounted convention matches the Monte Carlo expectation
+    E[1{X_T > K}] that both estimators below report.
     """
     d2 = (log(s / k) + (r - 0.5 * sigma * sigma) * t) / (sigma * sqrt(t))
     phi_d2 = exp(-0.5 * d2 * d2) / sqrt(2.0 * PI)
@@ -50,9 +49,9 @@ def bs_digital_call_delta(s: float, k: float, r: float, sigma: float, t: float) 
 def numba_pathwise_digital_delta(x0, r, sigma, T, K, n_steps, n_paths, seed):
     """Pathwise delta for a digital payoff under GBM, Numba @njit.
 
-    For each path simulates X_T, the tangent Y_T = dX_T/dx0, and
-    accumulates f'(X_T) * Y_T. Since f' is the Dirac at K, no sampled
-    X_T ever lands exactly on K, so the sum is identically 0.
+    For each path the function simulates X_T and the tangent
+    Y_T = dX_T/dx0 and accumulates f'(X_T) * Y_T. No sampled X_T lands
+    exactly on K, where f' is the Dirac, so the sum is 0.
     """
     np.random.seed(seed)
     dt = T / n_steps
@@ -67,9 +66,9 @@ def numba_pathwise_digital_delta(x0, r, sigma, T, K, n_steps, n_paths, seed):
             dw = sqrt_dt * z
             x = x + r * x * dt + sigma * x * dw
             y = y + r * y * dt + sigma * y * dw
-        # Pathwise sample: f'(X_T) * Y_T. f' is the Dirac at K, so
-        # in floating point this is exactly 0 unless X_T == K
-        # (probability zero), which we encode as the indicator below.
+        # Pathwise sample f'(X_T) * Y_T. The Dirac f' makes it exactly 0
+        # in floating point unless X_T == K (probability zero), which the
+        # indicator below encodes.
         sample = 0.0  # f'(X_T) * Y_T = 0 a.s.
         s_sum += sample
         s_sum_sq += sample * sample
@@ -82,10 +81,9 @@ def numba_pathwise_digital_delta(x0, r, sigma, T, K, n_steps, n_paths, seed):
 def elworthy_bel_digital_delta(x0, r, sigma, T, K, n_steps, n_paths, seed):
     """BEL delta for a digital payoff under GBM, via elworthy.
 
-    Simulates GBM in NumPy, computes BEL constant-flow weights via
-    elworthy, and forms (1{X_T > K} * pi).mean() in NumPy. The BEL
-    weight has nothing to do with f', so the discontinuous indicator
-    is fine.
+    Simulates GBM in NumPy, computes BEL constant-flow weights with
+    elworthy and forms (1{X_T > K} * pi).mean() in NumPy. The weight does
+    not involve f', so the discontinuous indicator is allowed.
     """
     rng = np.random.default_rng(seed)
     dt = T / n_steps
@@ -115,7 +113,7 @@ def main() -> None:
 
     bs_delta = bs_digital_call_delta(x0, K, r, sigma, T)
 
-    print(f"elworthy v{elworthy.__version__} — digital payoff correctness demo")
+    print(f"elworthy v{elworthy.__version__}: digital payoff correctness demo")
     print(f"GBM x0={x0} r={r} sigma={sigma} T={T}, digital call at K={K}")
     print(f"n_paths={n_paths}, n_steps={n_steps}")
     print()

@@ -1,14 +1,14 @@
-//! elworthy runtime: Monte Carlo SDE driver.
+//! elworthy runtime: Monte Carlo SDE drivers.
 //!
-//! Two execution paths, selected per-call:
+//! Each call selects one of two execution paths:
 //!
-//! - [`euler_scalar_interp`]: tree-walking interpreter. Portable, used by
-//!   tests and small debugging runs.
-//! - [`euler_scalar_jit`]: Cranelift-JIT-compiled kernels for `mu`,
-//!   `sigma`, and the payoff. The inner loop calls native machine code.
+//! - [`euler_scalar_interp`] walks the expression tree. It is portable and
+//!   serves tests and small debugging runs.
+//! - [`euler_scalar_jit`] compiles `mu`, `sigma` and the payoff with
+//!   Cranelift, and the inner loop calls native machine code.
 //!
-//! Both produce the same `Estimate` within statistical noise; the JIT path
-//! is typically 5-30x faster depending on expression complexity.
+//! Both return the same `Estimate` within statistical noise. The JIT path
+//! is 5-30x faster depending on expression complexity.
 
 pub mod from_paths;
 
@@ -137,17 +137,16 @@ pub fn euler_scalar_jit(
 /// pi_sigma = W_T^2 / (sigma * T) - W_T - 1/sigma
 /// ```
 ///
-/// which satisfies `E[f(X_T) * pi_theta] = d/dtheta E[f(X_T)]` for *any*
-/// square-integrable payoff, including non-smooth ones (digitals,
-/// barriers). Derived and machine-checked in
-/// `derivations/gbm_malliavin_param.py` (SymPy, gitignored) against
-/// three independent test payoffs.
+/// which satisfies `E[f(X_T) * pi_theta] = d/dtheta E[f(X_T)]` for any
+/// square-integrable payoff, including digitals and barriers.
+/// `derivations/gbm_malliavin_param.py` derives the weights and checks
+/// them with SymPy against three payoffs.
 ///
 /// `param_index = 0` selects `r` (rho), `param_index = 1` selects
 /// `sigma` (vega). `params = [r, sigma]`.
 ///
-/// A general-SDE parameter weight without reliance on a closed-form
-/// transition density is future work.
+/// A general-SDE parameter weight with no closed-form transition density
+/// is planned.
 #[allow(clippy::too_many_arguments)]
 pub fn gbm_malliavin_param_greek(
     payoff: &Expr,
@@ -236,9 +235,10 @@ pub fn gbm_malliavin_param_greek(
 ///          + 0.5 sigma sigma'(X_k) (dW_k^2 - dt).
 /// ```
 ///
-/// This is strong order 1 (vs Euler's 0.5), reducing bias in Greek
-/// estimators on non-Lipschitz diffusions (square-root, log-normal).
-/// Symbolic diff of `sigma` w.r.t. the state is cached at compile time.
+/// The scheme has strong order 1 (Euler has 0.5) and lowers bias in Greek
+/// estimators on non-Lipschitz diffusions (square-root, log-normal). The
+/// symbolic derivative of `sigma` with respect to the state is computed at
+/// compile time.
 #[allow(clippy::too_many_arguments)]
 pub fn milstein_scalar_jit(
     mu: &Expr,
@@ -291,10 +291,10 @@ pub fn milstein_scalar_jit(
 
 /// Cached variant of `euler_scalar_jit` that reuses kernels across calls.
 ///
-/// Useful for calibration loops that evaluate the same symbolic SDE
-/// coefficients with different parameter values. Passes the `Expr`s
-/// through `KernelCache::get_or_compile` so identical expressions across
-/// calls skip recompilation.
+/// Calibration loops evaluate the same symbolic SDE coefficients with
+/// different parameter values. The `Expr`s pass through
+/// `KernelCache::get_or_compile`, so identical expressions skip
+/// recompilation.
 #[allow(clippy::too_many_arguments)]
 pub fn euler_scalar_jit_cached(
     cache: &mut KernelCache,
@@ -351,16 +351,16 @@ pub struct PriceAndDelta {
 }
 
 /// Rayon-parallel BEL delta driver. Each worker thread compiles its own
-/// copy of the `mu`, `sigma`, and `payoff` kernels for its chunk of
-/// paths, so no kernel is shared across threads — safe with no `unsafe`
-/// needed. JIT compilation is O(expression size) and amortises to <1% of
-/// wall clock once each chunk has a few thousand paths.
+/// copy of the `mu`, `sigma` and `payoff` kernels for its chunk of paths,
+/// so no kernel crosses threads and the code needs no `unsafe`. JIT
+/// compilation is O(expression size) and falls below 1% of wall clock once
+/// each chunk has a few thousand paths.
 ///
 /// Chunks derive independent seeds from `seed` by stream-splitting the
-/// Xoshiro256++ generator, keeping the run reproducible for any given
-/// `(seed, n_chunks, n_paths)` triple.
+/// Xoshiro256++ generator. A given `(seed, n_chunks, n_paths)` triple
+/// reproduces the run.
 ///
-/// `n_chunks` defaults via `rayon::current_num_threads()` when set to 0.
+/// `n_chunks = 0` selects `rayon::current_num_threads()`.
 #[allow(clippy::too_many_arguments)]
 pub fn euler_scalar_jit_delta_bel_parallel(
     mu: &Expr,
@@ -391,9 +391,8 @@ pub fn euler_scalar_jit_delta_bel_parallel(
         n_dw: 0,
     };
 
-    // Probe-compile once up front so that any CodegenError surfaces before
-    // we spawn workers. Actual per-thread kernels are compiled inside the
-    // rayon map.
+    // Compile once up front so any CodegenError surfaces before workers
+    // start. The per-thread kernels compile inside the rayon map.
     let _ = ScalarKernel::compile(mu, shape)?;
     let _ = ScalarKernel::compile(sigma, shape)?;
     let _ = ScalarKernel::compile(payoff, shape)?;
@@ -477,14 +476,14 @@ impl std::ops::Add for ChunkAccum {
 
 /// Antithetic sampling for BEL drivers.
 ///
-/// When enabled, each drawn standard normal `Z` is reused with opposite
-/// sign on a paired path, and the two path samples are averaged into a
-/// single Monte Carlo sample. This cancels the odd-moment component of the
-/// payoff-times-weight estimator and typically cuts variance 2-4x for
-/// GBM-like diffusions with symmetric-ish payoffs (calls, puts, digitals).
+/// Each drawn standard normal `Z` is reused with opposite sign on a paired
+/// path, and the two path samples are averaged into one Monte Carlo
+/// sample. The average cancels the odd-moment component of the
+/// payoff-times-weight estimator and cuts variance 2-4x for GBM-like
+/// diffusions with calls, puts or digitals.
 ///
-/// Cost: two path integrations per sample. Net gain on typical setups is
-/// still >1x in wall clock for equal MSE.
+/// Each sample integrates two paths. Wall-clock time for equal MSE still
+/// falls on typical setups.
 #[allow(clippy::too_many_arguments)]
 pub fn euler_scalar_jit_delta_bel_antithetic(
     mu: &Expr,
@@ -520,7 +519,7 @@ pub fn euler_scalar_jit_delta_bel_antithetic(
     let mut zs = vec![0.0f64; n_steps];
 
     for _ in 0..n_pairs {
-        // Draw normals once, reuse with opposite sign.
+        // Draw normals once and reuse them with opposite sign.
         for z in zs.iter_mut() {
             *z = StandardNormal.sample(&mut rng);
         }
@@ -575,24 +574,23 @@ fn simulate_path(
     (f, w_total)
 }
 
-/// Euler-Maruyama price + Malliavin delta via the Bismut-Elworthy-Li weight.
+/// Euler-Maruyama price and Malliavin delta from the Bismut-Elworthy-Li weight.
 ///
-/// This is the first fully wired Greek path in elworthy: the driver
-/// simulates the SDE, accumulates the Brownian motion `W_T = sum_k dW_k`,
-/// and at terminal time forms
+/// The driver simulates the SDE, accumulates the Brownian motion
+/// `W_T = sum_k dW_k` and at terminal time forms
 ///
 /// ```text
 /// delta_sample = f(X_T) * W_T / (T * sigma_at_x0)
 /// ```
 ///
-/// which is the constant-tangent-flow BEL weight. For geometric Brownian
-/// motion (`sigma(X) = s * X`) and arithmetic Brownian motion
-/// (`sigma = const`) this is exact; other scalar SDEs require the general
-/// tangent-flow synthesis (future work).
+/// the constant-tangent-flow BEL weight. It is exact for geometric
+/// Brownian motion (`sigma(X) = s * X`) and arithmetic Brownian motion
+/// (`sigma = const`). Other scalar SDEs need
+/// [`euler_scalar_jit_delta_tangent`].
 ///
-/// The caller supplies `sigma_at_x0` as a precomputed `f64` because the
-/// BEL weight evaluates the diffusion at `X_0` once and holds it constant
-/// across the path.
+/// The caller supplies `sigma_at_x0` as a precomputed `f64`. The BEL
+/// weight evaluates the diffusion at `X_0` once and keeps it constant
+/// along the path.
 #[allow(clippy::too_many_arguments)]
 pub fn euler_scalar_jit_delta_bel(
     mu: &Expr,
@@ -654,8 +652,8 @@ pub fn euler_scalar_jit_delta_bel(
     })
 }
 
-/// Euler-Maruyama price + Bismut-Elworthy-Li delta using the **general
-/// tangent-flow** weight, valid for any scalar SDE.
+/// Euler-Maruyama price and Bismut-Elworthy-Li delta from the general
+/// tangent-flow weight, valid for any scalar SDE.
 ///
 /// The Malliavin weight is
 ///
@@ -669,11 +667,11 @@ pub fn euler_scalar_jit_delta_bel(
 /// dY_s = mu'(X_s) Y_s ds + sigma'(X_s) Y_s dW_s,   Y_0 = 1.
 /// ```
 ///
-/// This driver symbolically differentiates `mu` and `sigma` with respect
-/// to the state, JIT-compiles `mu`, `sigma`, `mu'`, `sigma'`, and
-/// `payoff`, and advances `(X, Y, pi)` with a shared Brownian increment
-/// per step. The constant-flow `euler_scalar_jit_delta_bel` is a special
-/// case (recoverable by setting `sigma'(X) = sigma'(X_0)` constant).
+/// The driver differentiates `mu` and `sigma` symbolically with respect to
+/// the state, compiles `mu`, `sigma`, `mu'`, `sigma'` and `payoff`, and
+/// advances `(X, Y, pi)` with a shared Brownian increment per step. The
+/// constant-flow `euler_scalar_jit_delta_bel` is the special case of a
+/// constant `sigma'(X) = sigma'(X_0)`.
 #[allow(clippy::too_many_arguments)]
 pub fn euler_scalar_jit_delta_tangent(
     mu: &Expr,
@@ -726,7 +724,7 @@ pub fn euler_scalar_jit_delta_tangent(
             let dmu_v = dmu_k.call(&state, params, t, &[]);
             let dsig_v = dsig_k.call(&state, params, t, &[]);
 
-            // Accumulate weight integrand at the pre-update point.
+            // Accumulate the weight integrand at the pre-update point.
             pi += inv_t * (y / sig_v) * dw;
 
             // Advance X and Y with the same dW increment.
@@ -773,12 +771,12 @@ pub struct PriceAndParamGreek {
 ///    + (sigma'_x(X) * Z + sigma'_theta(X)) dW,   Z_0 = 0.
 /// ```
 ///
-/// The driver symbolically differentiates `mu`, `sigma`, and `payoff`,
-/// JIT-compiles six scalar kernels, and advances `(X, Z)` under a shared
+/// The driver differentiates `mu`, `sigma` and `payoff` symbolically,
+/// compiles six scalar kernels and advances `(X, Z)` under a shared
 /// Brownian increment per step.
 ///
-/// For non-smooth payoffs (barriers, digitals) use a Malliavin weight
-/// approach instead; this pathwise estimator would be biased.
+/// Barriers and digitals need a Malliavin weight, since this pathwise
+/// estimator is biased on them.
 #[allow(clippy::too_many_arguments)]
 pub fn euler_scalar_jit_param_greek(
     mu: &Expr,
@@ -863,8 +861,8 @@ pub fn euler_scalar_jit_param_greek(
     })
 }
 
-/// Multi-dimensional SDE system suitable for Heston, basket options,
-/// and any coupled diffusion.
+/// Multi-dimensional SDE system for Heston, basket options and other
+/// coupled diffusions.
 ///
 /// `mu[i]` is the drift of state component `i`, and `sigma[i][j]` is the
 /// diffusion coefficient multiplying Brownian increment `j` in component
@@ -874,10 +872,10 @@ pub struct MultiSde {
     pub mu: Vec<Expr>,
     pub sigma: Vec<Vec<Expr>>,
     pub payoff: Expr,
-    /// State components that the driver clamps to `max(x, 0.0)` after each
-    /// Euler step. Used for CIR/Heston variance processes under the
-    /// full-truncation scheme, which prevents `sqrt(v) = NaN` when plain
-    /// Euler produces negative variance.
+    /// State components the driver clamps to `max(x, 0.0)` after each Euler
+    /// step. CIR and Heston variance processes use this full-truncation
+    /// scheme, which avoids `sqrt(v) = NaN` when Euler produces a negative
+    /// variance.
     pub nonneg_state: Vec<usize>,
 }
 
@@ -911,17 +909,17 @@ impl MultiSde {
 
 /// Euler-Maruyama driver for a multi-dimensional SDE system, JIT backend.
 ///
-/// JIT-compiles one kernel per `mu_i`, one per `sigma_ij`, and one for
-/// the payoff. Each step samples `n_dw` independent standard normals,
-/// scales them by `sqrt(dt)` to form Brownian increments, and advances
-/// each state component as
+/// The driver compiles one kernel per `mu_i`, one per `sigma_ij` and one
+/// for the payoff. Each step samples `n_dw` independent standard normals,
+/// scales them by `sqrt(dt)` to form Brownian increments and advances each
+/// state component as
 ///
 /// ```text
 /// X_i(t + dt) = X_i(t) + mu_i dt + sum_j sigma_ij * dW_j.
 /// ```
 ///
-/// The discretisation is plain Euler; schemes that preserve positivity
-/// (full-truncation Heston, log-Euler) are follow-ups.
+/// The discretisation is Euler. Positivity-preserving schemes such as
+/// log-Euler are not implemented.
 #[allow(clippy::too_many_arguments)]
 pub fn euler_multi_jit(
     sde: &MultiSde,
@@ -1021,8 +1019,8 @@ pub fn euler_multi_jit(
 /// and at terminal time forms the pathwise sample
 /// `sum_i (d f / d x_i)(X_T) * Y_i(T)`.
 ///
-/// Requires `f` to be C^1 in every state component. For non-smooth
-/// payoffs use a Malliavin weight (future work).
+/// Requires `f` to be C^1 in every state component. Non-smooth payoffs
+/// have no Malliavin weight in this driver.
 #[allow(clippy::too_many_arguments)]
 pub fn euler_multi_jit_pathwise_delta(
     sde: &MultiSde,
@@ -1046,7 +1044,7 @@ pub fn euler_multi_jit_pathwise_delta(
         n_dw: 0,
     };
 
-    // Compile primal kernels.
+    // Compile the primal kernels.
     let mu_k: Vec<ScalarKernel> = sde
         .mu
         .iter()
@@ -1062,7 +1060,7 @@ pub fn euler_multi_jit_pathwise_delta(
     }
     let pay_k = ScalarKernel::compile(&sde.payoff, shape)?;
 
-    // Compile Jacobians.
+    // Compile the Jacobians.
     // dmu_dx[i][j] = d mu_i / d x_j
     let mut dmu_dx_k: Vec<Vec<ScalarKernel>> = Vec::with_capacity(n_state);
     for mu_i in &sde.mu {
@@ -1124,7 +1122,7 @@ pub fn euler_multi_jit_pathwise_delta(
                 let z: f64 = StandardNormal.sample(&mut rng);
                 *d = sqrt_dt * z;
             }
-            // Evaluate all kernels at current state.
+            // Evaluate all kernels at the current state.
             for i in 0..n_state {
                 mu_v[i] = mu_k[i].call(&state, params, t, &[]);
                 for j in 0..n_state {
@@ -1161,10 +1159,9 @@ pub fn euler_multi_jit_pathwise_delta(
             }
             state.copy_from_slice(&state_next);
             y.copy_from_slice(&y_next);
-            // Pathwise tangent flow often requires a strictly positive
-            // floor (e.g. Heston sigma' involves 1/sqrt(v) which blows up
-            // at v = 0). Apply a small epsilon floor for components listed
-            // as nonneg_state.
+            // The pathwise tangent flow needs a strictly positive floor
+            // (Heston sigma' contains 1/sqrt(v), which diverges at v = 0).
+            // Components in nonneg_state take a small epsilon floor.
             const EPS: f64 = 1e-10;
             for &idx in &sde.nonneg_state {
                 if let Some(s) = state.get_mut(idx) {
@@ -1207,10 +1204,8 @@ pub(crate) fn finalise(sum: f64, sum_sq: f64, n_paths: usize) -> Estimate {
 
 /// Scalar Euler-Maruyama driver, two-lane SIMD backend.
 ///
-/// Compiles `mu`, `sigma`, and `payoff` as `VectorKernel`s and evaluates
-/// two independent Monte Carlo paths per call to the inner loop. Each
-/// `VectorKernel` rejects transcendental payoffs; use the scalar JIT for
-/// expressions containing `exp`/`log`/`sin`/`cos`.
+/// Compiles `mu`, `sigma` and `payoff` as `VectorKernel`s and evaluates
+/// two independent Monte Carlo paths per call to the inner loop.
 ///
 /// `n_paths` is rounded up to the next multiple of `VectorKernel::LANES`.
 #[allow(clippy::too_many_arguments)]
@@ -1431,8 +1426,8 @@ mod tests {
 
     #[test]
     fn milstein_gbm_mean_matches_analytic() {
-        // Milstein should reproduce E[X_T] = x0 exp(r T) for GBM just like
-        // Euler, with equal or smaller bias on fine step counts.
+        // Milstein reproduces E[X_T] = x0 exp(r T) for GBM as Euler does,
+        // with equal or smaller bias on fine step counts.
         let (r, _, x0, t, mu, sig, payoff, params) = gbm_case();
         let est = milstein_scalar_jit(&mu, &sig, &payoff, &params, x0, t, 128, 20_000, 17).unwrap();
         let expected = x0 * (r * t).exp();
@@ -1648,8 +1643,8 @@ mod tests {
 
     #[test]
     fn jit_and_interp_agree_on_seed() {
-        // Same seed -> same Brownian path -> identical estimates (not just
-        // close), up to floating-point rounding.
+        // Same seed -> same Brownian path -> identical estimates up to
+        // floating-point rounding.
         let (_, _, x0, t, mu, sig, payoff, params) = gbm_case();
         let interp = euler_scalar_interp(&mu, &sig, &payoff, &params, x0, t, 64, 1000, 99);
         let jit = euler_scalar_jit(&mu, &sig, &payoff, &params, x0, t, 64, 1000, 99).unwrap();

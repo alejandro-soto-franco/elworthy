@@ -18,8 +18,8 @@ libm.workspace = true
 
 [features]
 default = []
-# Enable F64X4 (256-bit) SIMD backend. Requires an AVX2 host; callers
-# should gate usage behind `cpu::has_avx2()` at runtime.
+# F64X4 (256-bit) SIMD backend. Needs an AVX2 host; callers check
+# `cpu::has_avx2()` at runtime before use.
 simd_avx2 = []
 
 [dev-dependencies]

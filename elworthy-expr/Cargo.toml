@@ -5,4 +5,4 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Symbolic expression AST, canonicalisation, and CSE for elworthy."
+description = "Symbolic expression AST, canonicalisation and CSE for elworthy."

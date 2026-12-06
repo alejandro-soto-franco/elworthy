@@ -1,15 +1,14 @@
 //! Scalar tree-walking interpreter.
 //!
-//! Reference implementation for cross-validating the Cranelift JIT output.
+//! Reference implementation against which the Cranelift JIT output is tested.
 
 use elworthy_expr::{Expr, Fun, Var};
 use std::collections::HashMap;
 
 /// Evaluate `expr` under a `Var -> f64` environment.
 ///
-/// Unknown variables evaluate to zero so partially bound test inputs do not
-/// panic; callers that need strict evaluation should validate their
-/// environment against `expr.vars()` first.
+/// Unbound variables evaluate to zero. Callers that need strict evaluation
+/// check their environment against `expr.vars()` first.
 pub fn eval(expr: &Expr, env: &HashMap<Var, f64>) -> f64 {
     match expr {
         Expr::Const(x) => *x,

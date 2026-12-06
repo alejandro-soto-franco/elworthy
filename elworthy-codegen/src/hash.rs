@@ -1,9 +1,8 @@
 //! Deterministic structural hash over `Expr`.
 //!
-//! Used as the cache key for `KernelCache` so that semantically equivalent
-//! expressions collapse to a single compiled kernel. The hash is stable
-//! across process restarts (uses a fixed seed) so a disk-backed cache can
-//! be added without changing keys.
+//! The cache key for `KernelCache`. Structurally equal expressions share
+//! one compiled kernel. A fixed seed keeps the hash stable across process
+//! restarts, so disk-backed keys stay valid.
 
 use elworthy_expr::{Expr, Fun, Var};
 use std::hash::{Hash, Hasher};
@@ -82,9 +81,8 @@ fn hash_fun<H: Hasher>(f: &Fun, h: &mut H) {
     }
 }
 
-/// Minimal deterministic 64-bit hasher (FxHash-style). Used so expression
-/// hashes do not depend on the `std::collections::hash_map::RandomState`
-/// seed, which would defeat the point of a cross-process cache key.
+/// Deterministic 64-bit hasher (FxHash-style). Expression hashes avoid the
+/// `std::collections::hash_map::RandomState` seed, which varies per process.
 struct SipHasher {
     state: u64,
 }

@@ -1,13 +1,11 @@
 //! Compact binary serialisation of `Expr` trees.
 //!
-//! Used by the disk-persisted kernel cache so calibration sessions can
-//! warm-start: instead of saving machine code (which embeds mmap offsets
-//! and libm symbol resolutions that are process-local), we save the
-//! canonical AST and recompile on reload.
+//! The disk-persisted kernel cache uses it for warm starts. Machine code
+//! embeds process-local mmap offsets and libm symbol resolutions, so the
+//! cache stores the canonical AST and recompiles on reload.
 //!
-//! Format is a simple tagged tree walker; not designed for cross-version
-//! stability. The cache key includes a build-version stamp so old files
-//! are invalidated when the format changes.
+//! The format is a tagged tree walk with no cross-version stability. A
+//! format-version stamp invalidates old files when the format changes.
 
 use elworthy_expr::{Expr, Fun, Var};
 use std::io::{Read, Write};

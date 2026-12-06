@@ -1,29 +1,28 @@
 """Machine-check the Malliavin parameter weights for geometric Brownian motion.
 
-The goal: for the risk-neutral GBM
+For the risk-neutral GBM
 
     dX_t = r X_t dt + sigma X_t dW_t,   X_0 = x0,
 
-find a Malliavin weight pi_theta such that
+this script finds a Malliavin weight pi_theta such that
 
     d/dtheta E[f(X_T)] = E[f(X_T) * pi_theta]
 
-for *every* square-integrable payoff f (including non-smooth ones like
-digitals and barriers, where pathwise differentiation fails).
+for every square-integrable payoff f, including non-smooth ones such as
+digitals and barriers, where pathwise differentiation fails.
 
-For GBM the transition density is log-normal in closed form, so the
-likelihood-ratio (score function) approach gives an explicit formula:
+The GBM transition density is log-normal in closed form, so the
+likelihood-ratio (score function) weight is explicit:
 
     pi_theta = d/dtheta log p(X_T | X_0; theta).
 
-This script derives pi_r and pi_sigma symbolically, then verifies via
-direct integration that
+The script derives pi_r and pi_sigma symbolically and verifies by direct
+integration that
 
     E[f(X_T) * pi_theta]  ==  d/dtheta E[f(X_T)]
 
-for three independent test payoffs (f(x) in {x, x^2, exp(x))). If the
-weight is correct it must satisfy the identity for ANY payoff, so
-checking three independent ones is strong evidence.
+for three test payoffs, f(x) in {x, x^2, log(x)}. A correct weight
+satisfies the identity for any payoff.
 
 Run with:
 

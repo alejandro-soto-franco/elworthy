@@ -1,15 +1,13 @@
 //! End-to-end benchmark of the elworthy compiler stack.
 //!
-//! Runs under the standard test harness so the Cranelift JIT can be
-//! exercised even on SELinux hosts that block `execmem` for ordinary
-//! user binaries. Invoke with:
+//! Runs under `cargo test`, so the Cranelift JIT works on SELinux hosts
+//! that block `execmem` for ordinary user binaries. Invoke with:
 //!
 //! ```bash
 //! cargo test --release -p elworthy-rt --test benchmark -- --nocapture --ignored
 //! ```
 //!
-//! Results print to stderr as a Markdown table ready to paste into
-//! `BENCHMARK.md`.
+//! Results print to stderr as a Markdown table for `BENCHMARK.md`.
 
 use elworthy_codegen::{KernelCache, KernelShape, ScalarKernel};
 use elworthy_expr::{Expr, Fun};
@@ -84,7 +82,7 @@ fn throughput(paths: usize, steps: usize, ms: f64) -> f64 {
 fn elworthy_benchmark_suite() {
     let mut rows = Vec::new();
 
-    // ---- GBM price: interpreter vs scalar JIT vs 2-lane SIMD ----
+    // GBM price: interpreter vs scalar JIT vs 2-lane SIMD
     {
         let (mu, sig, payoff) = gbm_exprs();
         let params = [0.05, 0.2];
@@ -104,7 +102,7 @@ fn elworthy_benchmark_suite() {
             throughput_mps: throughput(paths, steps, ms),
         });
 
-        // Warm the JIT (compile only, not timed).
+        // Warm the JIT (compilation is not timed).
         let _ = euler_scalar_jit(&mu, &sig, &payoff, &params, x0, t, 4, 4, 0).unwrap();
 
         let ms = time_ms(|| {
@@ -131,7 +129,7 @@ fn elworthy_benchmark_suite() {
         });
     }
 
-    // ---- BEL delta (GBM, constant-flow weight) ----
+    // BEL delta (GBM, constant-flow weight)
     {
         let (mu, sig, payoff) = gbm_exprs();
         let params = [0.05, 0.2];
@@ -164,7 +162,7 @@ fn elworthy_benchmark_suite() {
         });
     }
 
-    // ---- Heston pathwise delta ----
+    // Heston pathwise delta
     {
         let (sde, params) = heston_sde();
         let x0 = [100.0, 0.04];
@@ -196,7 +194,7 @@ fn elworthy_benchmark_suite() {
         });
     }
 
-    // ---- Kernel cache: cold compile vs warm hit ----
+    // Kernel cache: cold compile vs warm hit
     {
         let shape = KernelShape {
             n_state: 1,
@@ -204,7 +202,7 @@ fn elworthy_benchmark_suite() {
             n_dw: 0,
         };
         let e = Expr::param(0) * Expr::state(0) + Expr::param(1) * Expr::state(0).apply(Fun::Sqrt);
-        // Cold: compile fresh.
+        // Cold: compile from scratch.
         let cold = time_ms(|| {
             let _ = ScalarKernel::compile(&e, shape).unwrap();
         });
@@ -212,7 +210,7 @@ fn elworthy_benchmark_suite() {
         let mut cache = KernelCache::new();
         // First call populates.
         let _ = cache.get_or_compile(&e, shape).unwrap();
-        // Time subsequent cache hits (average over many).
+        // Time later cache hits, averaged over many calls.
         let warm_n = 10_000;
         let warm_total = time_ms(|| {
             for _ in 0..warm_n {
@@ -229,7 +227,7 @@ fn elworthy_benchmark_suite() {
         );
     }
 
-    // ---- Cached calibration sweep ----
+    // Cached calibration sweep
     {
         let (mu, sig, payoff) = gbm_exprs();
         let x0 = 100.0;
@@ -254,8 +252,8 @@ fn elworthy_benchmark_suite() {
         });
 
         let mut cache = KernelCache::new();
-        // Warm the cache with one call first so compile time does not
-        // dominate.
+        // Warm the cache with one call so compile time stays out of the
+        // measurement.
         let _ =
             euler_scalar_jit_cached(&mut cache, &mu, &sig, &payoff, &[0.05, 0.2], x0, t, 4, 4, 0)
                 .unwrap();
@@ -299,21 +297,20 @@ fn elworthy_benchmark_suite() {
 ///
 /// Two independent references in one test:
 ///
-/// 1. **Black-Scholes analytic closed form** computed inline via `libm::erf`.
-///    The canonical reference every quant Monte Carlo passes.
-/// 2. **The `blackscholes` crate** by hayden4r4
+/// 1. The Black-Scholes closed form, computed inline with `libm::erf`.
+/// 2. The `blackscholes` crate by hayden4r4
 ///    (https://github.com/hayden4r4/blackscholes-rust, v0.24), an
-///    independent Rust implementation used as a second external check
-///    that the BS formula in this file is not miscoded.
+///    independent Rust implementation that checks the formula in this
+///    file.
 ///
 /// elworthy simulates 200 000 GBM paths with the JIT-compiled `mu` and
 /// `sigma` kernels, applies the call payoff `max(S_T - K, 0)` in Rust
 /// post-simulation, and accumulates the Bismut-Elworthy-Li weight
 /// `W_T / (T * sigma * S_0)` for the constant-tangent-flow delta.
 ///
-/// The test asserts both price and delta agree with BS within four
-/// Monte Carlo standard errors (with a small absolute-tolerance floor
-/// on the delta, whose estimator has heavier tails than the price).
+/// Price and delta must agree with BS within four Monte Carlo standard
+/// errors, with a small absolute tolerance floor on the delta, whose
+/// estimator has heavier tails than the price.
 #[test]
 #[ignore]
 fn cross_validate_european_call_bs() {
@@ -327,10 +324,10 @@ fn cross_validate_european_call_bs() {
     let n_paths = 200_000usize;
     let seed = 20_260_413u64;
 
-    // ---- Reference 1: inline Black-Scholes closed-form. ----
+    // Reference 1: inline Black-Scholes closed-form
     let (bs_price_inline, bs_delta_inline) = bs_call_inline(s0, k, t, r, sigma);
 
-    // ---- Reference 2: external blackscholes crate. ----
+    // Reference 2: external blackscholes crate
     use blackscholes::Greeks;
     use blackscholes::{Inputs, OptionType, Pricing};
     let inputs = Inputs::new(
@@ -346,7 +343,7 @@ fn cross_validate_european_call_bs() {
     let bs_price_crate = inputs.calc_price().unwrap() as f64;
     let bs_delta_crate = inputs.calc_delta().unwrap() as f64;
 
-    // Sanity: inline and the external crate must agree to 1e-3.
+    // The inline formula and the external crate must agree to 1e-3.
     assert!(
         (bs_price_inline - bs_price_crate).abs() < 1e-3,
         "inline BS price {bs_price_inline} disagrees with blackscholes crate {bs_price_crate}"
@@ -356,14 +353,13 @@ fn cross_validate_european_call_bs() {
         "inline BS delta {bs_delta_inline} disagrees with blackscholes crate {bs_delta_crate}"
     );
 
-    // ---- elworthy Monte Carlo with call payoff applied post-path. ----
+    // elworthy Monte Carlo with call payoff applied post-path
     //
-    // Uses the Milstein scheme (strong order 1) rather than Euler (strong
-    // order 0.5). Euler over-estimates the variance of GBM under
-    // discretisation by O(sigma^2 dt), which biases convex payoffs like
-    // the call option upward by a few percent even at 512 steps. Milstein
-    // adds the `0.5 sigma sigma' (dW^2 - dt)` correction and removes
-    // that bias.
+    // The Milstein scheme (strong order 1) replaces Euler (strong order
+    // 0.5). Euler overestimates the variance of GBM by O(sigma^2 dt) and
+    // biases convex payoffs such as the call upward by a few percent at 512
+    // steps. The Milstein correction `0.5 sigma sigma' (dW^2 - dt)` removes
+    // the bias.
     use elworthy_diff::diff;
     use elworthy_expr::{simplify, Var};
     let (mu, sig, _) = gbm_exprs();
@@ -414,9 +410,9 @@ fn cross_validate_european_call_bs() {
     }
     let elapsed_ms = t0.elapsed().as_secs_f64() * 1e3;
 
-    // Discount to present value: BS quotes the discounted call price
-    // and delta; our MC accumulates the undiscounted risk-neutral
-    // expectation, so we scale by exp(-r T) before comparing.
+    // BS quotes the discounted call price and delta. The Monte Carlo sums
+    // the undiscounted risk-neutral expectation and is scaled by
+    // exp(-r T) before the comparison.
     let n = n_paths as f64;
     let discount = (-r * t).exp();
     let mc_price = discount * sum_p / n;
@@ -437,7 +433,7 @@ fn cross_validate_european_call_bs() {
     eprintln!();
     eprintln!("  elworthy MC wall time: {elapsed_ms:.1} ms");
 
-    // Assert agreement within 4 stderr plus a small absolute floor.
+    // Agreement within 4 stderr plus a small absolute floor.
     let price_tol = 4.0 * mc_price_stderr + 0.05;
     let delta_tol = 4.0 * mc_delta_stderr + 0.01;
     assert!(

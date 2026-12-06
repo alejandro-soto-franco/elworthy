@@ -39,8 +39,7 @@ fn weight_synthesis_delta_gbm_is_finite() {
 }
 
 /// Euler-Maruyama on GBM recovers E[X_T] = x0 exp(r T) within statistical
-/// tolerance. This is the minimum sanity check that the driver integrates
-/// the SDE correctly.
+/// tolerance. The test checks the driver integrates the SDE.
 #[test]
 fn gbm_mean_matches_analytic() {
     let r = 0.05;

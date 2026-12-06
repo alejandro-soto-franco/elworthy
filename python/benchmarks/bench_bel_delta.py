@@ -6,8 +6,8 @@ Measures three estimators on identical GBM path batches:
 2. elworthy.bel_weights_constant_flow (low-level Rust kernel, NumPy payoff).
 3. elworthy.price_and_delta_constant_flow (high-level, built-in payoff).
 
-Paths are simulated in NumPy for all three, since path simulation is not
-what elworthy benchmarks; the point is the *weight kernel* speed.
+All three simulate paths in NumPy. The benchmark measures the weight
+kernel only.
 
 Run::
 
@@ -26,8 +26,8 @@ import elworthy
 
 @njit(cache=True, fastmath=True, parallel=False)
 def numba_tangent_seq(states, dws, sigma_field, d_mu_dx, d_sigma_dx, horizon):
-    """Numba @njit, single-threaded. Fair comparison to elworthy's Rust
-    binding which does not spawn rayon workers from the Python entry."""
+    """Numba @njit, single-threaded. Matches the elworthy Rust binding, which
+    spawns no rayon workers from the Python entry."""
     n_paths, n_steps = dws.shape
     dt = horizon / n_steps
     inv_t = 1.0 / horizon
@@ -91,7 +91,7 @@ def main() -> None:
     x0, r, sigma, T, K = 100.0, 0.05, 0.20, 1.0, 100.0
     n_steps = 256
 
-    print(f"elworthy v{elworthy.__version__} — Python bench")
+    print(f"elworthy v{elworthy.__version__}: Python bench")
     print(f"GBM x0={x0} r={r} sigma={sigma} T={T}, K={K}, payoff=call")
     print()
     print(f"| n_paths | NumPy ref (ms) | elworthy low-level (ms) | elworthy high-level (ms) | low-level speedup |")
@@ -137,7 +137,7 @@ def main() -> None:
     print(f"| n_paths × n_steps | NumPy-Py (ms) | Numba seq (ms) | Numba par (ms) | elworthy seq (ms) | elworthy par (ms) |")
     print(f"|---:|---:|---:|---:|---:|---:|")
 
-    # Warm both numba kernels once (first call includes compile time).
+    # Warm both numba kernels once; the first call includes compile time.
     _args = (
         np.ones((4, 4)), np.ones((4, 4)), np.ones((4, 4)),
         np.ones((4, 4)), np.ones((4, 4)), 1.0,

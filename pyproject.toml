@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "elworthy"
 dynamic = ["version"]
-description = "Bismut-Elworthy-Li Malliavin weights for Monte Carlo Greeks: Rust core, Python API"
+description = "Bismut-Elworthy-Li Malliavin weights for Monte Carlo Greeks, with a Rust core"
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Alejandro Soto Franco" }]
@@ -33,4 +33,3 @@ manifest-path = "elworthy-py/Cargo.toml"
 features = []
 
 [tool.pyrefly]
-# Enables full Pyrefly type checking; run with `uvc`. See ~/.claude/rules/pyrefly.md

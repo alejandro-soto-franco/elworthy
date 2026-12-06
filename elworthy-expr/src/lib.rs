@@ -1,10 +1,9 @@
 //! Symbolic expression AST for elworthy.
 //!
-//! Represents SDE coefficients, payoffs, and Malliavin weight integrands as
-//! a tree of arithmetic operations over typed variables (state, time,
-//! parameters, Brownian increments). Downstream crates differentiate these
-//! trees, synthesise weights from them, simplify, and lower them to
-//! Cranelift IR.
+//! SDE coefficients, payoffs and Malliavin weight integrands are trees of
+//! arithmetic operations over typed variables (state, time, parameters,
+//! Brownian increments). Downstream crates differentiate them, synthesise
+//! weights from them, simplify them and lower them to Cranelift IR.
 
 use std::fmt;
 use std::sync::Arc;
@@ -19,7 +18,7 @@ pub enum Var {
     Weight,
 }
 
-/// Transcendental functions the codegen backend must support.
+/// Transcendental functions the codegen backend supports.
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Hash)]
 pub enum Fun {
     Exp,
@@ -149,9 +148,9 @@ impl fmt::Display for Expr {
 /// Canonicalise an expression by folding constants and applying the identity
 /// rules `x + 0 = x`, `x * 1 = x`, `x * 0 = 0`, `x^0 = 1`, `x^1 = x`.
 ///
-/// This is idempotent and purely local (no algebraic restructuring). It is
-/// sufficient to shrink the derivative trees produced by `elworthy-diff` to
-/// a size a JIT backend can lower efficiently.
+/// The pass is idempotent and local and performs no algebraic
+/// restructuring. It shrinks the derivative trees from `elworthy-diff` to a size the JIT can
+/// lower efficiently.
 pub fn simplify(expr: &Expr) -> Expr {
     match expr {
         Expr::Const(x) => Expr::Const(*x),

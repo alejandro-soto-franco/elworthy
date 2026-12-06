@@ -5,26 +5,21 @@
 
 Symbolic differentiation over `elworthy_expr::Expr`.
 
-Part of the [**elworthy**](https://github.com/alejandro-soto-franco/elworthy) workspace: a Rust JIT compiler that specialises Bismut-Elworthy-Li formulas into SIMD kernels for unbiased Monte Carlo Greeks on non-stationary SDEs.
+Part of the [elworthy](https://github.com/alejandro-soto-franco/elworthy) workspace, a Rust JIT compiler for Bismut-Elworthy-Li Monte Carlo Greeks.
 
-## What it provides
+## Contents
 
-- `diff(expr, wrt)`: partial derivative of a symbolic expression with respect to any `Var`.
-- Coverage: constants, variables, sums, products, integer powers, and all transcendentals in `Fun` (`exp`, `log`, `sin`, `cos`, `sqrt`).
+`diff(expr, wrt)` returns the partial derivative of an expression with respect to any `Var`. It covers constants, variables, sums, products, integer powers and every `Fun` (`exp`, `log`, `sin`, `cos`, `sqrt`).
 
-## Design notes
-
-The output is an unsimplified `Expr` tree. Downstream stages call `elworthy_expr::simplify` for constant folding and identity reduction before lowering. This separation keeps differentiation rules local and testable.
-
-Higher derivatives are obtained by composition:
+The result is an unsimplified `Expr` tree. Downstream stages call `elworthy_expr::simplify` for constant folding and identity reduction before lowering. Higher derivatives compose:
 
 ```rust
 let ddf = diff(&diff(&f, &Var::State(0)), &Var::State(0));
 ```
 
-## Correctness
+## Tests
 
-Unit tests verify the differentiation of the canonical SDE coefficients used by the first milestone (geometric Brownian motion, Heston, CIR). Property-based tests in `elworthy-codegen` cross-check the symbolic derivative against a finite-difference evaluation of the original expression.
+Unit tests differentiate the SDE coefficients of geometric Brownian motion, Heston and CIR. Property tests in `elworthy-codegen` compare the symbolic derivative with a finite-difference evaluation of the original expression.
 
 ## Licence
 

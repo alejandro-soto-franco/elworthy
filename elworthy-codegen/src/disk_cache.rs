@@ -1,15 +1,13 @@
 //! Disk-persisted AST cache.
 //!
-//! Saves canonicalised expression trees to
-//! `$ELWORTHY_CACHE_DIR` (or `$XDG_CACHE_HOME/elworthy/`, or
-//! `~/.cache/elworthy/`) keyed on the structural hash of the `Expr`. The
-//! machine code from Cranelift embeds mmap addresses and libm symbol
-//! resolutions that are process-local, so we persist the AST and
-//! recompile on warm-start. Recompilation is milliseconds and the AST is
-//! the source of truth.
+//! Saves canonicalised expression trees to `$ELWORTHY_CACHE_DIR`
+//! (or `$XDG_CACHE_HOME/elworthy/`, or `~/.cache/elworthy/`) keyed on the
+//! structural hash of the `Expr`. Cranelift machine code embeds mmap
+//! addresses and libm symbol resolutions that are process-local, so the
+//! cache stores the AST and recompiles on warm start. Recompilation takes
+//! about 100 us per kernel.
 //!
-//! The cache directory is intentionally outside the repo: it is a
-//! runtime artefact, never tracked by git.
+//! The cache directory lies outside the repository.
 
 use crate::hash::expr_hash;
 use crate::serial;
@@ -18,8 +16,8 @@ use std::fs;
 use std::io;
 use std::path::{Path, PathBuf};
 
-/// A format-version stamp embedded in each cache file. Bump this whenever
-/// the `Expr` enum gains a new node type so stale files fail loudly.
+/// Format-version stamp embedded in each cache file. Increment it when the
+/// `Expr` enum gains a node type so stale files fail to load.
 const FORMAT_VERSION: u32 = 1;
 
 /// Disk-backed AST cache. Files live at `<root>/<hex-hash>.ast` and are
@@ -29,8 +27,7 @@ pub struct DiskCache {
 }
 
 impl DiskCache {
-    /// Open the cache rooted at `path`, creating the directory if it does
-    /// not exist.
+    /// Open the cache rooted at `path` and create the directory if missing.
     pub fn open(path: impl AsRef<Path>) -> io::Result<Self> {
         let root = path.as_ref().to_path_buf();
         fs::create_dir_all(&root)?;
@@ -44,14 +41,13 @@ impl DiskCache {
         Self::open(root)
     }
 
-    /// Return the on-disk path for an expression, whether or not it
-    /// exists.
+    /// Return the on-disk path for an expression, which may not exist.
     pub fn path_for(&self, expr: &Expr) -> PathBuf {
         self.root.join(format!("{:016x}.ast", expr_hash(expr)))
     }
 
-    /// Persist an expression. Overwrites any prior entry for the same
-    /// structural hash.
+    /// Persist an expression. It replaces any entry with the same structural
+    /// hash.
     pub fn store(&self, expr: &Expr) -> io::Result<()> {
         let path = self.path_for(expr);
         let tmp = path.with_extension("ast.tmp");

@@ -1,16 +1,15 @@
 //! Cranelift lowering for elworthy.
 //!
-//! This crate exposes two evaluation paths over `elworthy_expr::Expr`:
+//! This crate offers two evaluation paths over `elworthy_expr::Expr`:
 //!
-//! 1. A portable scalar interpreter (`eval`) used as the reference oracle
-//!    for correctness tests and for the CLI until the JIT is fully wired.
-//! 2. A Cranelift-JIT-compiled `ScalarKernel` which materialises the same
-//!    expression as native machine code with signature
+//! 1. A portable scalar interpreter (`eval`), the reference oracle for
+//!    correctness tests.
+//! 2. A Cranelift-compiled `ScalarKernel` that lowers the same expression
+//!    to native machine code with signature
 //!    `fn(state: *const f64, params: *const f64, time: f64, dw: *const f64) -> f64`.
 //!
-//! The two paths are cross-validated by property tests so that every
-//! construct the JIT claims to support matches the interpreter within
-//! floating-point rounding.
+//! Property tests check that the JIT matches the interpreter within
+//! floating-point rounding for every supported construct.
 
 pub mod cache;
 pub mod cpu;
