@@ -297,7 +297,7 @@ fn elworthy_benchmark_suite() {
 ///
 /// Two independent references in one test:
 ///
-/// 1. The Black-Scholes closed form, computed inline with `libm::erf`.
+/// 1. The Black–Scholes closed form, computed inline with `libm::erf`.
 /// 2. The `blackscholes` crate by hayden4r4
 ///    (https://github.com/hayden4r4/blackscholes-rust, v0.24), an
 ///    independent Rust implementation that checks the formula in this
@@ -305,7 +305,7 @@ fn elworthy_benchmark_suite() {
 ///
 /// elworthy simulates 200 000 GBM paths with the JIT-compiled `mu` and
 /// `sigma` kernels, applies the call payoff `max(S_T - K, 0)` in Rust
-/// post-simulation, and accumulates the Bismut-Elworthy-Li weight
+/// post-simulation, and accumulates the Bismut–Elworthy–Li weight
 /// `W_T / (T * sigma * S_0)` for the constant-tangent-flow delta.
 ///
 /// Price and delta must agree with BS within four Monte Carlo standard
@@ -324,7 +324,7 @@ fn cross_validate_european_call_bs() {
     let n_paths = 200_000usize;
     let seed = 20_260_413u64;
 
-    // Reference 1: inline Black-Scholes closed-form
+    // Reference 1: inline Black–Scholes closed-form
     let (bs_price_inline, bs_delta_inline) = bs_call_inline(s0, k, t, r, sigma);
 
     // Reference 2: external blackscholes crate
@@ -446,7 +446,7 @@ fn cross_validate_european_call_bs() {
     );
 }
 
-/// Black-Scholes European call price and delta, closed form.
+/// Black–Scholes European call price and delta, closed form.
 ///
 /// Returns `(price, delta)` where
 /// ```text

@@ -5,7 +5,7 @@
 
 Symbolic expression AST for elworthy.
 
-Part of the [elworthy](https://github.com/alejandro-soto-franco/elworthy) workspace, a Rust JIT compiler for Bismut-Elworthy-Li Monte Carlo Greeks.
+Part of the [elworthy](https://github.com/alejandro-soto-franco/elworthy) workspace, a Rust JIT compiler for Bismut–Elworthy–Li Monte Carlo Greeks.
 
 ## Contents
 

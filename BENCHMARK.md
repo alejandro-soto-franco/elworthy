@@ -21,7 +21,7 @@ Workload: 2000 Monte Carlo paths of 256 Euler steps each (512 000 path-steps tot
 | GBM price, tree-walking interpreter | 69.6 | 7.36 | 1.0x |
 | GBM price, scalar Cranelift JIT | 3.2 | 157.91 | **21.5x** |
 | GBM price, 2-lane SIMD JIT (F64X2) | 2.6 | 197.23 | **26.8x** |
-| GBM price + delta (Bismut-Elworthy-Li, constant-flow weight) | 3.3 | 157.23 | 21.4x |
+| GBM price + delta (Bismut–Elworthy–Li, constant-flow weight) | 3.3 | 157.23 | 21.4x |
 | Heston price, 2-D multi-dim driver | 8.9 | 57.43 | 7.8x |
 | Heston price + delta (pathwise tangent flow, 2-D) | 32.2 | 15.89 | 2.2x |
 
@@ -70,15 +70,15 @@ Three independent computations of the same price and delta:
 
 | Source                                                                                         | price   | delta  |
 |------------------------------------------------------------------------------------------------|--------:|-------:|
-| Black-Scholes closed form (inline, `libm::erf`)                                                | 10.4506 | 0.6368 |
+| Black–Scholes closed form (inline, `libm::erf`)                                                | 10.4506 | 0.6368 |
 | [`blackscholes`](https://github.com/hayden4r4/blackscholes-rust) crate v0.24 (external repo)   | 10.4506 | 0.6368 |
-| elworthy Monte Carlo + Bismut-Elworthy-Li delta                                                | 10.5005 | 0.6377 |
+| elworthy Monte Carlo + Bismut–Elworthy–Li delta                                                | 10.5005 | 0.6377 |
 | Monte Carlo standard error                                                                     |  0.0329 | 0.0033 |
 
 - The two analytic references agree to 1e-3. The `blackscholes` crate uses `f32` internally and the inline computation uses `f64`.
 - elworthy agrees with both analytic references within 4 Monte Carlo standard errors on price and delta. The check covers the JIT-compiled path integration and the BEL weight scaling against an independent crate and the textbook formula.
 - The test is in `elworthy-rt/tests/benchmark.rs` under `cross_validate_european_call_bs`, behind `#[ignore]` so it runs on demand: `cargo test --release -p elworthy-rt --test benchmark cross_validate -- --nocapture --ignored`.
-- Path integration uses Milstein. Euler-Maruyama inflates the variance of GBM by `O(sigma^2 dt)` and biases convex payoffs such as the call upward by a few percent. The Milstein correction `0.5 sigma sigma' (dW^2 - dt)` removes that bias.
+- Path integration uses Milstein. Euler–Maruyama inflates the variance of GBM by `O(sigma^2 dt)` and biases convex payoffs such as the call upward by a few percent. The Milstein correction `0.5 sigma sigma' (dW^2 - dt)` removes that bias.
 - Monte Carlo wall time for this configuration is about 800 ms on the development laptop.
 
 ## Python bindings (PyPI `elworthy`)

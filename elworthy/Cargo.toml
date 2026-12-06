@@ -5,7 +5,7 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Rust JIT compiler for Bismut-Elworthy-Li Monte Carlo Greeks on non-stationary SDEs."
+description = "Rust JIT compiler for Bismut–Elworthy–Li Monte Carlo Greeks on non-stationary SDEs."
 
 [dependencies]
 elworthy-expr.workspace = true

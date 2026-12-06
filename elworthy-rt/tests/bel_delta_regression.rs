@@ -1,10 +1,10 @@
-//! Regression tests for the Bismut-Elworthy-Li delta estimator.
+//! Regression tests for the Bismut–Elworthy–Li delta estimator.
 //!
 //! Two tests:
 //!
 //! 1. `gbm_bel_delta_matches_black_scholes_across_moneyness` sweeps
 //!    moneyness, volatility and horizon and checks each BEL delta estimate
-//!    against the closed-form Black-Scholes call delta within a 3-sigma
+//!    against the closed-form Black–Scholes call delta within a 3-sigma
 //!    band.
 //!
 //! 2. `digital_payoff_bel_converges_but_finite_difference_blows_up` shows
@@ -139,7 +139,7 @@ fn gbm_bel_delta_matches_black_scholes_across_moneyness() {
 /// BEL delta on a softplus call payoff, `log(1 + exp(x - K))`, a smooth
 /// ReLU inside the Expr AST. Its delta `E[sigmoid(X_T - K)]` approaches the
 /// indicator of `{X_T > K}`. The test compares the estimate with the
-/// Black-Scholes call delta within a loose tolerance.
+/// Black–Scholes call delta within a loose tolerance.
 #[test]
 fn gbm_bel_delta_softplus_call_matches_black_scholes() {
     use elworthy_expr::Fun;
@@ -265,7 +265,7 @@ fn digital_payoff_bel_converges_but_finite_difference_blows_up() {
     )
     .expect("FD down failed");
     let fd_delta = (price_up.mean - price_down.mean) / (2.0 * h);
-    // The Black-Scholes digital delta is
+    // The Black–Scholes digital delta is
     // (exp(-rT)/(sigma x0 sqrt(T))) * phi(d2).
     let d2 = ((x0 / k).ln() + (r - 0.5 * sigma * sigma) * t) / (sigma * t.sqrt());
     let phi_d2 = (-0.5 * d2 * d2).exp() / (2.0 * std::f64::consts::PI).sqrt();

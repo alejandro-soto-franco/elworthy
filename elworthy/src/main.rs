@@ -5,7 +5,7 @@ use elworthy_expr::Expr;
 use elworthy_rt::{euler_scalar_interp, euler_scalar_jit, euler_scalar_jit_delta_bel};
 
 #[derive(Parser)]
-#[command(name = "elworthy", about = "Bismut-Elworthy-Li JIT Monte Carlo")]
+#[command(name = "elworthy", about = "Bismut–Elworthy–Li JIT Monte Carlo")]
 struct Cli {
     #[command(subcommand)]
     command: Cmd,
@@ -13,7 +13,7 @@ struct Cli {
 
 #[derive(Subcommand)]
 enum Cmd {
-    /// Scalar Euler-Maruyama check on geometric Brownian motion.
+    /// Scalar Euler–Maruyama check on geometric Brownian motion.
     Gbm {
         #[arg(long, default_value_t = 0.05)]
         r: f64,
@@ -33,7 +33,7 @@ enum Cmd {
         #[arg(long, default_value = "jit")]
         backend: String,
     },
-    /// Price and Bismut-Elworthy-Li delta on geometric Brownian motion.
+    /// Price and Bismut–Elworthy–Li delta on geometric Brownian motion.
     GbmDelta {
         #[arg(long, default_value_t = 0.05)]
         r: f64,

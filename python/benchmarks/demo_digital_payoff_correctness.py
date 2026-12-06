@@ -9,7 +9,7 @@ and f'(X_T) is a Dirac delta at K, which is zero with probability one on
 a sampled path. The Monte Carlo estimator converges to 0 and the true
 delta is strictly positive.
 
-The Bismut-Elworthy-Li weight does not use f':
+The Bismut–Elworthy–Li weight does not use f':
 
     d/dx0 E[f(X_T)] = E[f(X_T) * pi],   pi = W_T / (T * sigma(X_0)),
 

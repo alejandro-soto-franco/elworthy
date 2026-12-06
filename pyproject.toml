@@ -5,7 +5,7 @@ build-backend = "maturin"
 [project]
 name = "elworthy"
 dynamic = ["version"]
-description = "Bismut-Elworthy-Li Malliavin weights for Monte Carlo Greeks, with a Rust core"
+description = "Bismut–Elworthy–Li Malliavin weights for Monte Carlo Greeks, with a Rust core"
 readme = "README.md"
 license = { file = "LICENSE" }
 authors = [{ name = "Alejandro Soto Franco" }]

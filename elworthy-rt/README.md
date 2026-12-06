@@ -5,19 +5,19 @@
 
 Monte Carlo runtime for elworthy: SDE integration schemes, Malliavin Greek drivers, RNG and kernel dispatch.
 
-Part of the [elworthy](https://github.com/alejandro-soto-franco/elworthy) workspace, a Rust JIT compiler for Bismut-Elworthy-Li Monte Carlo Greeks.
+Part of the [elworthy](https://github.com/alejandro-soto-franco/elworthy) workspace, a Rust JIT compiler for Bismut–Elworthy–Li Monte Carlo Greeks.
 
 ## Scheme drivers
 
 - `euler_scalar_interp` runs the tree-walking interpreter for JIT cross-checks and debugging.
-- `euler_scalar_jit` and `euler_scalar_jit_cached` run Cranelift-compiled Euler-Maruyama on scalar SDEs. The cached variant reuses compiled kernels across parameter sweeps through `&mut KernelCache`.
+- `euler_scalar_jit` and `euler_scalar_jit_cached` run Cranelift-compiled Euler–Maruyama on scalar SDEs. The cached variant reuses compiled kernels across parameter sweeps through `&mut KernelCache`.
 - `milstein_scalar_jit` is the strong-order-1 Milstein scheme with the `0.5 * sigma * sigma' * (dW^2 - dt)` correction. It lowers discretisation bias on non-Lipschitz diffusions.
 - `euler_scalar_simd` is the two-lane Euler driver (`f64x2`). It rounds the path count up to a multiple of `VectorKernel::LANES`.
 - `euler_multi_jit` integrates SDE systems described by `MultiSde { mu, sigma, payoff, nonneg_state }` and clamps variance components by full truncation.
 
 ## Greek drivers
 
-- `euler_scalar_jit_delta_bel` is the Bismut-Elworthy-Li delta with the constant-flow weight, exact for GBM and ABM.
+- `euler_scalar_jit_delta_bel` is the Bismut–Elworthy–Li delta with the constant-flow weight, exact for GBM and ABM.
 - `euler_scalar_jit_delta_bel_antithetic` adds antithetic variance reduction.
 - `euler_scalar_jit_delta_bel_parallel` runs on rayon. Each worker compiles its own kernel copies and seeds are stream-split for reproducibility.
 - `euler_scalar_jit_delta_tangent` is the tangent-flow BEL delta for any scalar SDE. It differentiates `mu` and `sigma` symbolically and advances `(X, Y, pi)` under a shared Brownian increment.

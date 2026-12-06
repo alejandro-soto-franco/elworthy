@@ -1,4 +1,4 @@
-//! Bismut-Elworthy-Li weight synthesis.
+//! Bismut–Elworthy–Li weight synthesis.
 //!
 //! Given an SDE `dX = mu(X, t; theta) dt + sigma(X, t; theta) dW` and a
 //! target Greek, this crate emits a symbolic `WeightIntegrand` whose time
@@ -46,7 +46,7 @@ pub struct WeightIntegrand {
 ///
 /// For a 1-D SDE whose tangent flow `Y_t = dX_t / dx_0` satisfies
 /// `Y_t / sigma(X_t)` deterministic (constant or purely time-dependent),
-/// the Bismut-Elworthy-Li weight with localisation `phi = 1/T` uniform on
+/// the Bismut–Elworthy–Li weight with localisation `phi = 1/T` uniform on
 /// `[0, T]` reduces to
 ///
 /// ```text

@@ -20,7 +20,7 @@ rayon.workspace = true
 
 [dev-dependencies]
 criterion = { version = "0.5", default-features = false }
-# Independent Black-Scholes implementation for the cross-validation test
+# Independent Black–Scholes implementation for the cross-validation test
 # in `tests/benchmark.rs` (https://github.com/hayden4r4/blackscholes-rust).
 blackscholes = "0.24"
 

@@ -3,9 +3,9 @@
 [![crates.io](https://img.shields.io/crates/v/elworthy-weight.svg)](https://crates.io/crates/elworthy-weight)
 [![docs.rs](https://docs.rs/elworthy-weight/badge.svg)](https://docs.rs/elworthy-weight)
 
-Bismut-Elworthy-Li weight synthesis for elworthy.
+Bismut–Elworthy–Li weight synthesis for elworthy.
 
-Part of the [elworthy](https://github.com/alejandro-soto-franco/elworthy) workspace, a Rust JIT compiler for Bismut-Elworthy-Li Monte Carlo Greeks.
+Part of the [elworthy](https://github.com/alejandro-soto-franco/elworthy) workspace, a Rust JIT compiler for Bismut–Elworthy–Li Monte Carlo Greeks.
 
 ## Contents
 
@@ -32,7 +32,7 @@ and at terminal time `E[f(X_T) * pi]` is the unbiased Greek estimator.
 
 ## Theory
 
-For a 1-D SDE and the localisation `phi = 1/T` uniform on `[0, T]`, the Bismut-Elworthy-Li weight is
+For a 1-D SDE and the localisation `phi = 1/T` uniform on `[0, T]`, the Bismut–Elworthy–Li weight is
 
 ```
 pi = (1 / T) * int_0^T (1 / sigma(X_s)) dW_s

@@ -1,4 +1,4 @@
-"""elworthy: Bismut-Elworthy-Li Malliavin weights for Monte Carlo Greeks.
+"""elworthy: Bismut–Elworthy–Li Malliavin weights for Monte Carlo Greeks.
 
 The API has two tiers.
 

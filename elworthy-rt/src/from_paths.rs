@@ -14,7 +14,7 @@
 
 use crate::{finalise, Estimate, PriceAndDelta};
 
-/// Bismut-Elworthy-Li constant-flow delta from externally generated
+/// Bismut–Elworthy–Li constant-flow delta from externally generated
 /// terminal states and terminal Brownian values.
 ///
 /// ```text
@@ -68,7 +68,7 @@ where
     }
 }
 
-/// Bismut-Elworthy-Li general tangent-flow delta from externally generated
+/// Bismut–Elworthy–Li general tangent-flow delta from externally generated
 /// full paths.
 ///
 /// Accepts per-path arrays of state values `states[k][0..=n_steps]` and

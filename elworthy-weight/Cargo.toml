@@ -5,7 +5,7 @@ edition.workspace = true
 authors.workspace = true
 license.workspace = true
 repository.workspace = true
-description = "Bismut-Elworthy-Li weight synthesis for elworthy."
+description = "Bismut–Elworthy–Li weight synthesis for elworthy."
 
 [dependencies]
 elworthy-expr.workspace = true

@@ -18,7 +18,7 @@ use pyo3::prelude::*;
 
 use elworthy_rt::from_paths::{bel_delta_constant_flow_from_paths, price_from_paths};
 
-/// Per-path Bismut-Elworthy-Li constant-flow weights for a scalar SDE.
+/// Per-path Bismut–Elworthy–Li constant-flow weights for a scalar SDE.
 ///
 /// Returns a 1-D NumPy array `w[k] = W_T_k / (T * sigma(X_0))` of length
 /// `n_paths`. Multiply by a vectorised payoff in NumPy/Torch/JAX:
@@ -53,7 +53,7 @@ fn bel_weights_constant_flow<'py>(
     Ok(out.into_pyarray(py))
 }
 
-/// Per-path Bismut-Elworthy-Li tangent-flow weights for a scalar SDE.
+/// Per-path Bismut–Elworthy–Li tangent-flow weights for a scalar SDE.
 ///
 /// Inputs:
 /// - `states`: shape `(n_paths, n_steps + 1)`, state values along each path.

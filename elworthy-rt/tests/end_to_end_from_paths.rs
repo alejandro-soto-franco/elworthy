@@ -203,7 +203,7 @@ fn smoke_hard_call_payoff_runs_end_to_end() {
         sigma * x0,
     );
 
-    // Black-Scholes call price and delta.
+    // Black–Scholes call price and delta.
     let phi = |z: f64| 0.5 * (1.0 + libm::erf(z / std::f64::consts::SQRT_2));
     let d1 = ((x0 / k).ln() + (r + 0.5 * sigma * sigma) * t) / (sigma * t.sqrt());
     let d2 = d1 - sigma * t.sqrt();

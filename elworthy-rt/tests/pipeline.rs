@@ -38,7 +38,7 @@ fn weight_synthesis_delta_gbm_is_finite() {
     assert!(coeff.is_finite() && coeff > 0.0, "coeff_dw = {coeff}");
 }
 
-/// Euler-Maruyama on GBM recovers E[X_T] = x0 exp(r T) within statistical
+/// Euler–Maruyama on GBM recovers E[X_T] = x0 exp(r T) within statistical
 /// tolerance. The test checks the driver integrates the SDE.
 #[test]
 fn gbm_mean_matches_analytic() {

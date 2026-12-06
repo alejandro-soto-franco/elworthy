@@ -6,9 +6,9 @@
 [![docs.rs](https://docs.rs/elworthy/badge.svg)](https://docs.rs/elworthy)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
-elworthy is a Rust JIT compiler for Bismut-Elworthy-Li (BEL) formulas. It estimates Monte Carlo Greeks on non-stationary SDEs without bumping the inputs. The Python package (`pip install elworthy`) returns per-path Malliavin weights as NumPy arrays for composition with NumPy, PyTorch or JAX payoffs.
+elworthy is a Rust JIT compiler for Bismut–Elworthy–Li (BEL) formulas. It estimates Monte Carlo Greeks on non-stationary SDEs without bumping the inputs. The Python package (`pip install elworthy`) returns per-path Malliavin weights as NumPy arrays for composition with NumPy, PyTorch or JAX payoffs.
 
-The package is named after K. David Elworthy, co-author of the Bismut-Elworthy-Li integration-by-parts formula:
+The package is named after K. David Elworthy, co-author of the Bismut–Elworthy–Li integration-by-parts formula:
 
 $$
 \partial_x \mathbb{E}[f(X_T) \mid X_0 = x]
@@ -37,7 +37,7 @@ Version 0.1 contains:
 - A scalar Cranelift JIT with `exp`, `log`, `sin`, `cos` and `sqrt` through libm.
 - A two-lane SIMD `VectorKernel` (Cranelift F64X2) that handles every `Fun` variant per lane. An F64X4 kernel sits behind the `simd_avx2` feature flag with runtime CPU detection.
 - An in-memory structural-hash kernel cache and a disk-persisted AST cache at `$XDG_CACHE_HOME/elworthy/`.
-- Euler-Maruyama and Milstein discretisations for scalar SDEs. A multi-dimensional Euler driver clamps CIR and variance components by full truncation.
+- Euler–Maruyama and Milstein discretisations for scalar SDEs. A multi-dimensional Euler driver clamps CIR and variance components by full truncation.
 - Greek drivers:
   - Constant-flow BEL delta (GBM, ABM).
   - General tangent-flow BEL delta (any scalar SDE).
@@ -51,7 +51,7 @@ Version 0.1 contains:
 elworthy/
 ├── elworthy-expr/      symbolic AST, canonicalisation, CSE
 ├── elworthy-diff/      symbolic differentiation
-├── elworthy-weight/    Bismut-Elworthy-Li weight synthesis
+├── elworthy-weight/    Bismut–Elworthy–Li weight synthesis
 ├── elworthy-codegen/   Expr to Cranelift IR lowering, scalar interpreter
 ├── elworthy-rt/        kernel cache, SIMD RNG, Monte Carlo drivers
 └── elworthy/           CLI
@@ -74,7 +74,7 @@ Measured on a development laptop (x86_64, one core, release profile):
 
 A kernel cache hit takes 64 ns against about 100 us for a cold Cranelift compile.
 
-The JIT and BEL stack is checked against the Black-Scholes closed form (inline, `libm::erf`) and the [`blackscholes`](https://github.com/hayden4r4/blackscholes-rust) crate (v0.24). The test uses a European call with `S_0 = K = 100`, `r = 0.05`, `sigma = 0.2`, `T = 1`, and 200 000 Milstein paths of 512 steps. Monte Carlo price and BEL delta agree with both references within four standard errors. [BENCHMARK.md](BENCHMARK.md#cross-validation) has the table.
+The JIT and BEL stack is checked against the Black–Scholes closed form (inline, `libm::erf`) and the [`blackscholes`](https://github.com/hayden4r4/blackscholes-rust) crate (v0.24). The test uses a European call with `S_0 = K = 100`, `r = 0.05`, `sigma = 0.2`, `T = 1`, and 200 000 Milstein paths of 512 steps. Monte Carlo price and BEL delta agree with both references within four standard errors. [BENCHMARK.md](BENCHMARK.md#cross-validation) has the table.
 
 Reproduce with:
 
@@ -130,7 +130,7 @@ Ubuntu, Debian, macOS and most CI runners do not restrict this.
 
 - `VectorKernel4` (AVX2 F64X4) behind the `simd_avx2` feature.
 - A general-SDE Malliavin parameter weight that needs no closed-form transition density.
-- Gamma by second-order Bismut-Elworthy-Li.
+- Gamma by second-order Bismut–Elworthy–Li.
 - QuantLib reference benchmarks for Heston delta.
 
 ## Licence

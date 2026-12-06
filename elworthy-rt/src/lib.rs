@@ -29,7 +29,7 @@ pub struct Estimate {
     pub n_paths: usize,
 }
 
-/// Scalar Euler-Maruyama path simulator, interpreter backend.
+/// Scalar Euler–Maruyama path simulator, interpreter backend.
 #[allow(clippy::too_many_arguments)]
 pub fn euler_scalar_interp(
     mu: &Expr,
@@ -76,7 +76,7 @@ pub fn euler_scalar_interp(
     finalise(sum, sum_sq, n_paths)
 }
 
-/// Scalar Euler-Maruyama path simulator, JIT backend.
+/// Scalar Euler–Maruyama path simulator, JIT backend.
 ///
 /// Compiles `mu`, `sigma`, and `payoff` into three `ScalarKernel`s and calls
 /// each once per timestep per path.
@@ -228,7 +228,7 @@ pub fn gbm_malliavin_param_greek(
 
 /// Scalar Milstein-scheme driver, JIT backend.
 ///
-/// Adds the Milstein correction to the Euler-Maruyama step:
+/// Adds the Milstein correction to the Euler–Maruyama step:
 ///
 /// ```text
 /// X_{k+1} = X_k + mu dt + sigma dW_k
@@ -343,7 +343,7 @@ pub fn euler_scalar_jit_cached(
     Ok(finalise(sum, sum_sq, n_paths))
 }
 
-/// Price and Bismut-Elworthy-Li delta estimate for a scalar SDE.
+/// Price and Bismut–Elworthy–Li delta estimate for a scalar SDE.
 #[derive(Debug, Clone, Copy)]
 pub struct PriceAndDelta {
     pub price: Estimate,
@@ -574,7 +574,7 @@ fn simulate_path(
     (f, w_total)
 }
 
-/// Euler-Maruyama price and Malliavin delta from the Bismut-Elworthy-Li weight.
+/// Euler–Maruyama price and Malliavin delta from the Bismut–Elworthy–Li weight.
 ///
 /// The driver simulates the SDE, accumulates the Brownian motion
 /// `W_T = sum_k dW_k` and at terminal time forms
@@ -652,7 +652,7 @@ pub fn euler_scalar_jit_delta_bel(
     })
 }
 
-/// Euler-Maruyama price and Bismut-Elworthy-Li delta from the general
+/// Euler–Maruyama price and Bismut–Elworthy–Li delta from the general
 /// tangent-flow weight, valid for any scalar SDE.
 ///
 /// The Malliavin weight is
@@ -907,7 +907,7 @@ impl MultiSde {
     }
 }
 
-/// Euler-Maruyama driver for a multi-dimensional SDE system, JIT backend.
+/// Euler–Maruyama driver for a multi-dimensional SDE system, JIT backend.
 ///
 /// The driver compiles one kernel per `mu_i`, one per `sigma_ij` and one
 /// for the payoff. Each step samples `n_dw` independent standard normals,
@@ -1202,7 +1202,7 @@ pub(crate) fn finalise(sum: f64, sum_sq: f64, n_paths: usize) -> Estimate {
     }
 }
 
-/// Scalar Euler-Maruyama driver, two-lane SIMD backend.
+/// Scalar Euler–Maruyama driver, two-lane SIMD backend.
 ///
 /// Compiles `mu`, `sigma` and `payoff` as `VectorKernel`s and evaluates
 /// two independent Monte Carlo paths per call to the inner loop.

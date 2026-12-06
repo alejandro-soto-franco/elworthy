@@ -5,7 +5,7 @@
 
 Command-line entry point for the elworthy Monte Carlo toolchain.
 
-Part of the [elworthy](https://github.com/alejandro-soto-franco/elworthy) workspace, a Rust JIT compiler for Bismut-Elworthy-Li Monte Carlo Greeks.
+Part of the [elworthy](https://github.com/alejandro-soto-franco/elworthy) workspace, a Rust JIT compiler for Bismut–Elworthy–Li Monte Carlo Greeks.
 
 ## Install
 
@@ -23,7 +23,7 @@ cargo install --path elworthy
 
 ### `gbm`
 
-Scalar Euler-Maruyama run on geometric Brownian motion:
+Scalar Euler–Maruyama run on geometric Brownian motion:
 
 ```bash
 elworthy gbm --backend jit --r 0.05 --sigma 0.2 --x0 100 --t 1.0 --paths 20000
@@ -33,7 +33,7 @@ elworthy gbm --backend jit --r 0.05 --sigma 0.2 --x0 100 --t 1.0 --paths 20000
 
 ### `gbm-delta`
 
-Bismut-Elworthy-Li delta on GBM with the constant-flow Malliavin weight:
+Bismut–Elworthy–Li delta on GBM with the constant-flow Malliavin weight:
 
 ```bash
 elworthy gbm-delta --paths 40000
