@@ -31,6 +31,22 @@ const FUN_COS: u8 = 3;
 const FUN_SQRT: u8 = 4;
 
 pub fn write_expr<W: Write>(w: &mut W, e: &Expr) -> std::io::Result<()> {
+    let mut remaining = 100_000usize;
+    write_bounded(w, e, 0, &mut remaining)
+}
+fn write_bounded<W: Write>(
+    w: &mut W,
+    e: &Expr,
+    depth: usize,
+    remaining: &mut usize,
+) -> std::io::Result<()> {
+    if depth >= 256 || *remaining == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidInput,
+            "expression exceeds encoder limit",
+        ));
+    }
+    *remaining -= 1;
     match e {
         Expr::Const(x) => {
             w.write_all(&[TAG_CONST])?;
@@ -42,43 +58,64 @@ pub fn write_expr<W: Write>(w: &mut W, e: &Expr) -> std::io::Result<()> {
         }
         Expr::Add(a, b) => {
             w.write_all(&[TAG_ADD])?;
-            write_expr(w, a)?;
-            write_expr(w, b)?;
+            write_bounded(w, a, depth + 1, remaining)?;
+            write_bounded(w, b, depth + 1, remaining)?;
         }
         Expr::Mul(a, b) => {
             w.write_all(&[TAG_MUL])?;
-            write_expr(w, a)?;
-            write_expr(w, b)?;
+            write_bounded(w, a, depth + 1, remaining)?;
+            write_bounded(w, b, depth + 1, remaining)?;
         }
         Expr::Pow(a, n) => {
             w.write_all(&[TAG_POW])?;
-            write_expr(w, a)?;
+            write_bounded(w, a, depth + 1, remaining)?;
             w.write_all(&n.to_le_bytes())?;
         }
         Expr::Fun(f, a) => {
             w.write_all(&[TAG_FUN])?;
             w.write_all(&[fun_tag(*f)])?;
-            write_expr(w, a)?;
+            write_bounded(w, a, depth + 1, remaining)?;
         }
     }
     Ok(())
 }
 
 pub fn read_expr<R: Read>(r: &mut R) -> std::io::Result<Expr> {
+    let mut remaining = 100_000usize;
+    read_bounded(r, 0, &mut remaining)
+}
+
+fn read_bounded<R: Read>(r: &mut R, depth: usize, remaining: &mut usize) -> std::io::Result<Expr> {
+    if depth >= 256 || *remaining == 0 {
+        return Err(std::io::Error::new(
+            std::io::ErrorKind::InvalidData,
+            "expression exceeds decoder limit",
+        ));
+    }
+    *remaining -= 1;
     let tag = read_u8(r)?;
     match tag {
         TAG_CONST => Ok(Expr::Const(read_f64(r)?)),
         TAG_VAR => Ok(Expr::Var(read_var(r)?)),
-        TAG_ADD => Ok(Expr::Add(Arc::new(read_expr(r)?), Arc::new(read_expr(r)?))),
-        TAG_MUL => Ok(Expr::Mul(Arc::new(read_expr(r)?), Arc::new(read_expr(r)?))),
+        TAG_ADD => Ok(Expr::Add(
+            Arc::new(read_bounded(r, depth + 1, remaining)?),
+            Arc::new(read_bounded(r, depth + 1, remaining)?),
+        )),
+        TAG_MUL => Ok(Expr::Mul(
+            Arc::new(read_bounded(r, depth + 1, remaining)?),
+            Arc::new(read_bounded(r, depth + 1, remaining)?),
+        )),
         TAG_POW => {
-            let a = Arc::new(read_expr(r)?);
+            let a = Arc::new(read_bounded(r, depth + 1, remaining)?);
             let n = read_i32(r)?;
             Ok(Expr::Pow(a, n))
         }
         TAG_FUN => {
             let f = fun_from_tag(read_u8(r)?)?;
-            Ok(Expr::Fun(f, Arc::new(read_expr(r)?)))
+            Ok(Expr::Fun(
+                f,
+                Arc::new(read_bounded(r, depth + 1, remaining)?),
+            ))
         }
         _ => Err(std::io::Error::new(
             std::io::ErrorKind::InvalidData,

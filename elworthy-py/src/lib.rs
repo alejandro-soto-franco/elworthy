@@ -38,18 +38,28 @@ fn bel_weights_constant_flow<'py>(
     horizon: f64,
     sigma_at_x0: f64,
 ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-    if horizon <= 0.0 || horizon.is_nan() {
+    if horizon <= 0.0 || !horizon.is_finite() {
         return Err(PyValueError::new_err("horizon must be positive"));
     }
-    if sigma_at_x0 <= 0.0 || sigma_at_x0.is_nan() {
-        return Err(PyValueError::new_err("sigma_at_x0 must be positive"));
+    if sigma_at_x0 == 0.0 || !sigma_at_x0.is_finite() {
+        return Err(PyValueError::new_err(
+            "sigma_at_x0 must be finite and nonzero",
+        ));
     }
     let scale = 1.0 / (horizon * sigma_at_x0);
+    if !scale.is_finite() || scale == 0.0 || w_terminals.as_array().iter().any(|x| !x.is_finite()) {
+        return Err(PyValueError::new_err(
+            "nonfinite Brownian input or invalid scale",
+        ));
+    }
     let out: Vec<f64> = w_terminals
         .as_array()
         .iter()
         .map(|&wt| wt * scale)
         .collect();
+    if out.iter().any(|x| !x.is_finite()) {
+        return Err(PyValueError::new_err("nonfinite BEL weight"));
+    }
     Ok(out.into_pyarray(py))
 }
 
@@ -77,7 +87,7 @@ fn bel_weights_tangent_flow<'py>(
     d_sigma_dx: PyReadonlyArray2<'_, f64>,
     horizon: f64,
 ) -> PyResult<Bound<'py, PyArray1<f64>>> {
-    if horizon <= 0.0 || horizon.is_nan() {
+    if horizon <= 0.0 || !horizon.is_finite() {
         return Err(PyValueError::new_err("horizon must be positive"));
     }
 
@@ -108,8 +118,22 @@ fn bel_weights_tangent_flow<'py>(
         }
     }
 
+    if s.iter()
+        .chain(dw.iter())
+        .chain(sg.iter())
+        .chain(dm.iter())
+        .chain(ds.iter())
+        .any(|x| !x.is_finite())
+    {
+        return Err(PyValueError::new_err("nonfinite path or coefficient"));
+    }
     let dt = horizon / n_steps as f64;
     let inv_t = 1.0 / horizon;
+    if dt == 0.0 || !inv_t.is_finite() {
+        return Err(PyValueError::new_err(
+            "unrepresentable timestep or inverse horizon",
+        ));
+    }
     let mut out = Vec::with_capacity(n_paths);
 
     for k in 0..n_paths {
@@ -125,6 +149,9 @@ fn bel_weights_tangent_flow<'py>(
             let dw_i = dw[[k, i]];
             pi += inv_t * (y / sig_i) * dw_i;
             y += dm[[k, i]] * y * dt + ds[[k, i]] * y * dw_i;
+        }
+        if !pi.is_finite() || !y.is_finite() {
+            return Err(PyValueError::new_err("nonfinite tangent or BEL weight"));
         }
         out.push(pi);
     }
@@ -153,7 +180,7 @@ fn bel_weights_tangent_flow_parallel<'py>(
 ) -> PyResult<Bound<'py, PyArray1<f64>>> {
     use rayon::prelude::*;
 
-    if horizon <= 0.0 || horizon.is_nan() {
+    if horizon <= 0.0 || !horizon.is_finite() {
         return Err(PyValueError::new_err("horizon must be positive"));
     }
 
@@ -184,9 +211,29 @@ fn bel_weights_tangent_flow_parallel<'py>(
         }
     }
 
+    if s.iter()
+        .chain(dw.iter())
+        .chain(sg.iter())
+        .chain(dm.iter())
+        .chain(ds.iter())
+        .any(|x| !x.is_finite())
+    {
+        return Err(PyValueError::new_err("nonfinite path or coefficient"));
+    }
     let dt = horizon / n_steps as f64;
     let inv_t = 1.0 / horizon;
+    if dt == 0.0 || !inv_t.is_finite() {
+        return Err(PyValueError::new_err(
+            "unrepresentable timestep or inverse horizon",
+        ));
+    }
 
+    // Snapshot coefficient arrays before releasing the GIL. A Python
+    // caller can mutate its original NumPy storage while workers run.
+    let dw = dw.to_owned();
+    let sg = sg.to_owned();
+    let dm = dm.to_owned();
+    let ds = ds.to_owned();
     // Release the GIL so rayon workers run alongside other Python threads.
     // The closure returns a Result so a division by zero propagates as an
     // error and does not panic across the FFI boundary.
@@ -217,6 +264,9 @@ fn bel_weights_tangent_flow_parallel<'py>(
                     pi += inv_t * (y / sig_i) * dw_i;
                     y += dm[[k, i]] * y * dt + ds[[k, i]] * y * dw_i;
                 }
+                if !pi.is_finite() || !y.is_finite() {
+                    return Err(String::from("nonfinite tangent or BEL weight"));
+                }
                 *out_pi = pi;
             }
             Ok(())
@@ -237,7 +287,13 @@ fn price_from_samples<'py>(
     samples: PyReadonlyArray1<'_, f64>,
 ) -> PyResult<(f64, f64)> {
     let s: Vec<f64> = samples.as_array().iter().copied().collect();
+    if s.is_empty() || s.iter().any(|x| !x.is_finite()) {
+        return Err(PyValueError::new_err("samples must be nonempty and finite"));
+    }
     let est = price_from_paths(&s, |x| x);
+    if !est.mean.is_finite() || (s.len() > 1 && !est.stderr.is_finite()) {
+        return Err(PyValueError::new_err("statistics overflow"));
+    }
     Ok((est.mean, est.stderr))
 }
 
@@ -259,6 +315,16 @@ fn price_and_delta_constant_flow(
 ) -> PyResult<(f64, f64, f64, f64)> {
     let x: Vec<f64> = terminal_states.as_array().iter().copied().collect();
     let w: Vec<f64> = w_terminals.as_array().iter().copied().collect();
+    if !horizon.is_finite()
+        || horizon <= 0.0
+        || !sigma_at_x0.is_finite()
+        || sigma_at_x0 <= 0.0
+        || !strike.is_finite()
+        || x.is_empty()
+        || x.iter().chain(w.iter()).any(|v| !v.is_finite())
+    {
+        return Err(PyValueError::new_err("invalid constant-flow input"));
+    }
     if x.len() != w.len() {
         return Err(PyValueError::new_err(
             "terminal_states and w_terminals must have the same length",
@@ -331,15 +397,30 @@ fn price_and_delta_tangent_flow(
         ));
     }
 
-    // Repack as Vec<Vec<f64>> for the core API, which takes owned nested
-    // vecs. The low-level bel_weights API avoids this copy.
-    let states_v: Vec<Vec<f64>> = (0..n_paths)
-        .map(|k| (0..=n_steps).map(|i| s[[k, i]]).collect())
-        .collect();
-    let dws_v: Vec<Vec<f64>> = (0..n_paths)
-        .map(|k| (0..n_steps).map(|i| dw[[k, i]]).collect())
-        .collect();
-
+    if n_paths == 0 || !horizon.is_finite() || horizon <= 0.0 || !strike.is_finite() {
+        return Err(PyValueError::new_err("invalid tangent-flow input"));
+    }
+    for (name, arr) in [
+        ("dws", dw.shape()),
+        ("sigma", sg.shape()),
+        ("d_mu_dx", dm.shape()),
+        ("d_sigma_dx", ds.shape()),
+    ] {
+        if arr != [n_paths, n_steps] {
+            return Err(PyValueError::new_err(format!(
+                "{name} shape {arr:?} != expected ({n_paths},{n_steps})"
+            )));
+        }
+    }
+    if s.iter()
+        .chain(dw.iter())
+        .chain(sg.iter())
+        .chain(dm.iter())
+        .chain(ds.iter())
+        .any(|x| !x.is_finite())
+    {
+        return Err(PyValueError::new_err("nonfinite path or coefficient"));
+    }
     // The closure-based core API cannot take the pre-evaluated coefficient
     // arrays, so the loop below applies the low-level tangent-flow kernel
     // in place.
@@ -373,23 +454,39 @@ fn price_and_delta_tangent_flow(
             pi += inv_t * (y / sig_i) * dw_i;
             y += dm[[k, i]] * y * dt + ds[[k, i]] * y * dw_i;
         }
+        if !pi.is_finite() || !y.is_finite() {
+            return Err(PyValueError::new_err("nonfinite tangent or BEL weight"));
+        }
         let x_term = s[[k, n_steps]];
         let f = payoff_fn(x_term);
         let d = f * pi;
+        if !f.is_finite() || !d.is_finite() {
+            return Err(PyValueError::new_err("nonfinite payoff or delta"));
+        }
         sum_p += f;
         sum_p2 += f * f;
         sum_d += d;
         sum_d2 += d * d;
     }
 
-    let _ = (&states_v, &dws_v);
+    if ![sum_p, sum_p2, sum_d, sum_d2].iter().all(|x| x.is_finite()) {
+        return Err(PyValueError::new_err("statistics overflow"));
+    }
     let n = n_paths as f64;
     let price_mean = sum_p / n;
     let delta_mean = sum_d / n;
     let price_var = (sum_p2 / n - price_mean * price_mean).max(0.0);
     let delta_var = (sum_d2 / n - delta_mean * delta_mean).max(0.0);
-    let price_stderr = (price_var / n).sqrt();
-    let delta_stderr = (delta_var / n).sqrt();
+    let price_stderr = if n_paths < 2 {
+        f64::NAN
+    } else {
+        (price_var / (n - 1.0)).sqrt()
+    };
+    let delta_stderr = if n_paths < 2 {
+        f64::NAN
+    } else {
+        (delta_var / (n - 1.0)).sqrt()
+    };
 
     Ok((price_mean, delta_mean, price_stderr, delta_stderr))
 }

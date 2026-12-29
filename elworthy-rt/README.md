@@ -23,7 +23,7 @@ Part of the [elworthy](https://github.com/alejandro-soto-franco/elworthy) worksp
 - `euler_scalar_jit_delta_tangent` is the tangent-flow BEL delta for any scalar SDE. It differentiates `mu` and `sigma` symbolically and advances `(X, Y, pi)` under a shared Brownian increment.
 - `euler_scalar_jit_param_greek` is the pathwise `d/dtheta_i E[f(X_T)]` for smooth payoffs on scalar SDEs.
 - `euler_multi_jit_pathwise_delta` is the pathwise delta for multi-dimensional SDEs such as Heston. It compiles the full Jacobian, advances the tangent-flow column with the state and floors variance-type components at a small epsilon.
-- `gbm_malliavin_param_greek` uses the likelihood-ratio weights for GBM parameter Greeks, `pi_r = W_T/sigma` and `pi_sigma = W_T^2/(sigma T) - W_T - 1/sigma`. The weights are unbiased on digitals and barriers, where the pathwise estimator returns zero. `derivations/` has the SymPy check.
+- `gbm_malliavin_param_greek` uses the likelihood-ratio weights for GBM parameter Greeks, `pi_r = W_T/sigma` and `pi_sigma = W_T^2/(sigma T) - W_T - 1/sigma`. The score is for exact terminal GBM and parameter-independent terminal payoffs; path-dependent barriers and explicit payoff parameter derivatives are outside this score method. `derivations/` has the SymPy check.
 
 ## Estimators on external paths
 

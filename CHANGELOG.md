@@ -2,6 +2,13 @@
 
 This file follows [Keep a Changelog](https://keepachangelog.com/en/1.1.0/) and [Semantic Versioning](https://semver.org/spec/v2.0.0.html).
 
+## [0.1.4] - 2026-12-29
+- JIT admission checks bounded signed memory offsets and AST sizes; two-lane loads/stores do not assume 16-byte alignment.
+- Integer power lowering has bounded logarithmic work, and exact cache identity includes constant bits.
+- Simultaneous multidimensional Euler update, consistent projected tangent map, explicit terminal payoff parameter derivative, and exact GBM terminal state for the likelihood-ratio score.
+- Python shape and finiteness checks; parallel BEL snapshots input arrays before releasing the GIL.
+- Elworthy remains a compatible sensitivity backend for Kunita.
+
 ## [Unreleased]
 
 ### Planned

@@ -6,6 +6,8 @@
 [![docs.rs](https://docs.rs/elworthy/badge.svg)](https://docs.rs/elworthy)
 [![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
 
+elworthy is the sensitivity backend of [Kunita](https://github.com/alejandro-soto-franco/kunita), the author’s computational stochastic-analysis library. Legacy package names remain supported.
+
 elworthy is a Rust JIT compiler for Bismut–Elworthy–Li (BEL) formulas. It estimates Monte Carlo Greeks on non-stationary SDEs without bumping the inputs. The Python package (`pip install elworthy`) returns per-path Malliavin weights as NumPy arrays for composition with NumPy, PyTorch or JAX payoffs.
 
 The package is named after K. David Elworthy, co-author of the Bismut–Elworthy–Li integration-by-parts formula:
@@ -24,9 +26,9 @@ Numba `@njit` accelerates general Python loops. The table lists where elworthy d
 | Property | Numba pathwise | elworthy BEL |
 |---|---|---|
 | Smooth payoff delta (call) | correct, fast | correct, similar speed |
-| Digital and barrier delta | returns 0 (Dirac in `f'`) | unbiased, within the standard error of the analytic value |
+| Terminal digital delta | returns 0 (Dirac in `f'`) | terminal digital examples checked against an analytic value; discretized BEL has bias |
 | Weight derivation | user writes the integrator | symbolic synthesis from the SDE |
-| Output type | Numba arrays | plain NumPy, so Torch and JAX backpropagation applies |
+| Output type | Numba arrays | plain NumPy, so arrays can be used in Torch and JAX (this alone does not differentiate simulated weights) |
 
 `python python/benchmarks/demo_digital_payoff_correctness.py` prints a Numba pathwise digital delta of `0.000` (bias `-0.0197`) and an elworthy BEL delta of `0.0198` (bias `+0.0001`) against the analytic `0.0197`.
 
@@ -35,7 +37,7 @@ Numba `@njit` accelerates general Python loops. The table lists where elworthy d
 Version 0.1 contains:
 
 - A scalar Cranelift JIT with `exp`, `log`, `sin`, `cos` and `sqrt` through libm.
-- A two-lane SIMD `VectorKernel` (Cranelift F64X2) that handles every `Fun` variant per lane. An F64X4 kernel sits behind the `simd_avx2` feature flag with runtime CPU detection.
+- A two-lane SIMD `VectorKernel` (Cranelift F64X2), including unaligned f64 slices. F64X4 is planned; the existing feature is not a functioning implementation.
 - An in-memory structural-hash kernel cache and a disk-persisted AST cache at `$XDG_CACHE_HOME/elworthy/`.
 - Euler–Maruyama and Milstein discretisations for scalar SDEs. A multi-dimensional Euler driver clamps CIR and variance components by full truncation.
 - Greek drivers:
@@ -43,7 +45,7 @@ Version 0.1 contains:
   - General tangent-flow BEL delta (any scalar SDE).
   - Multi-dimensional pathwise delta (Heston and similar models).
   - Rho, vega and arbitrary parameter Greeks by the pathwise estimator (smooth payoffs, any scalar SDE).
-  - Rho and vega for GBM by the likelihood-ratio Malliavin weight, valid for digitals and barriers. SymPy checks the derivation.
+  - Rho and vega for exact terminal GBM via the likelihood-ratio score, for terminal payoffs independent of the selected parameter under the relevant integrability conditions. Path-dependent barriers are outside this interface.
 
 ## Layout
 

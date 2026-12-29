@@ -1,23 +1,22 @@
-//! In-memory cache of JIT-compiled scalar kernels keyed on `(expr_hash,
-//! shape)`.
+//! In-memory cache of JIT-compiled scalar kernels keyed on exact structural AST bytes
+//! and shape.
 //!
 //! A calibration loop re-evaluates the same symbolic SDE coefficients
 //! with different parameter values. The cache skips the recompilation
 //! for each call.
 //!
-//! The cache is single-threaded because JIT modules are not `Send`. Wrap
-//! it in `Arc<Mutex<_>>` to share compiled kernels across threads.
+//! The cache is single-threaded because JIT modules are not `Send`. Create one cache per worker thread.
 
-use crate::hash::expr_hash;
 use crate::jit::{CodegenError, KernelShape, ScalarKernel};
+use crate::serial;
 use elworthy_expr::Expr;
 use std::collections::HashMap;
 use std::rc::Rc;
 
-/// A cache of scalar kernels keyed by structural expression hash and shape.
+/// A cache of scalar kernels keyed by exact structural expression bytes and shape.
 #[derive(Default)]
 pub struct KernelCache {
-    entries: HashMap<(u64, Key), Rc<ScalarKernel>>,
+    entries: HashMap<(Vec<u8>, Key), Rc<ScalarKernel>>,
 }
 
 #[derive(Clone, Copy, Hash, Eq, PartialEq)]
@@ -51,7 +50,11 @@ impl KernelCache {
         expr: &Expr,
         shape: KernelShape,
     ) -> Result<Rc<ScalarKernel>, CodegenError> {
-        let key = (expr_hash(expr), Key::from(shape));
+        crate::jit::validate_layout(&shape, 1)?;
+        crate::jit::validate_shape(expr, &shape)?;
+        let mut identity = Vec::new();
+        serial::write_expr(&mut identity, expr).map_err(|e| CodegenError::Module(e.to_string()))?;
+        let key = (identity, Key::from(shape));
         if let Some(k) = self.entries.get(&key) {
             return Ok(Rc::clone(k));
         }

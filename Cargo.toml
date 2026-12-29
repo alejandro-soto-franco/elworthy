@@ -16,7 +16,7 @@ edition = "2021"
 authors = ["Alejandro Soto Franco"]
 license = "Apache-2.0"
 repository = "https://github.com/alejandro-soto-franco/elworthy"
-rust-version = "1.75"
+rust-version = "1.89"
 
 [workspace.dependencies]
 # Intra-workspace (version + path so crates.io publish works while local builds still use the workspace path)

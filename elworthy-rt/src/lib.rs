@@ -12,7 +12,7 @@
 
 pub mod from_paths;
 
-use elworthy_codegen::{eval, KernelCache, KernelShape, ScalarKernel, VectorKernel};
+use elworthy_codegen::{eval, CodegenError, KernelCache, KernelShape, ScalarKernel, VectorKernel};
 use elworthy_diff::diff;
 use elworthy_expr::{simplify, Expr, Var};
 use rand::distributions::Distribution;
@@ -29,6 +29,41 @@ pub struct Estimate {
     pub n_paths: usize,
 }
 
+fn check_runtime(
+    params: &[f64],
+    x0: &[f64],
+    horizon: f64,
+    n_steps: usize,
+    n_paths: usize,
+) -> Result<(), CodegenError> {
+    if !horizon.is_finite()
+        || horizon <= 0.0
+        || n_steps == 0
+        || n_paths == 0
+        || horizon / n_steps as f64 == 0.0
+        || !params.iter().chain(x0).all(|v| v.is_finite())
+    {
+        return Err(CodegenError::RuntimeInput(
+            "positive finite horizon, nonempty paths/steps and finite input required",
+        ));
+    }
+    Ok(())
+}
+fn check_scale(horizon: f64, sigma: f64) -> Result<(), CodegenError> {
+    let denom = horizon * sigma;
+    if !sigma.is_finite()
+        || sigma == 0.0
+        || !denom.is_finite()
+        || denom == 0.0
+        || !(1.0 / denom).is_finite()
+    {
+        return Err(CodegenError::RuntimeInput(
+            "BEL diffusion scale must be finite and nonzero",
+        ));
+    }
+    Ok(())
+}
+
 /// Scalar Euler–Maruyama path simulator, interpreter backend.
 #[allow(clippy::too_many_arguments)]
 pub fn euler_scalar_interp(
@@ -42,6 +77,8 @@ pub fn euler_scalar_interp(
     n_paths: usize,
     seed: u64,
 ) -> Estimate {
+    check_runtime(params, &[x0], horizon, n_steps, n_paths)
+        .expect("invalid scalar simulation inputs");
     let dt = horizon / n_steps as f64;
     let sqrt_dt = dt.sqrt();
     let mut rng = Xoshiro256PlusPlus::seed_from_u64(seed);
@@ -68,6 +105,9 @@ pub fn euler_scalar_interp(
         let mut env: HashMap<Var, f64> = HashMap::new();
         env.insert(Var::State(0), x);
         env.insert(Var::Time, horizon);
+        for (i, p) in params.iter().enumerate() {
+            env.insert(Var::Param(i as u32), *p);
+        }
         let f = eval(payoff, &env);
         sum += f;
         sum_sq += f * f;
@@ -92,6 +132,7 @@ pub fn euler_scalar_jit(
     n_paths: usize,
     seed: u64,
 ) -> Result<Estimate, elworthy_codegen::CodegenError> {
+    check_runtime(params, &[x0], horizon, n_steps, n_paths)?;
     let shape = KernelShape {
         n_state: 1,
         n_params: params.len(),
@@ -137,8 +178,11 @@ pub fn euler_scalar_jit(
 /// pi_sigma = W_T^2 / (sigma * T) - W_T - 1/sigma
 /// ```
 ///
-/// which satisfies `E[f(X_T) * pi_theta] = d/dtheta E[f(X_T)]` for any
-/// square-integrable payoff, including digitals and barriers.
+/// which is the exact terminal GBM density score under its integrability conditions;
+/// the terminal payoff must not explicitly depend on the selected parameter.
+/// The terminal state is sampled from the exact lognormal transition; n_steps
+/// controls only how the Brownian value is accumulated. Path-dependent barriers
+/// are outside this terminal-state interface.
 /// `derivations/gbm_malliavin_param.py` derives the weights and checks
 /// them with SymPy against three payoffs.
 ///
@@ -158,28 +202,24 @@ pub fn gbm_malliavin_param_greek(
     n_paths: usize,
     seed: u64,
 ) -> Result<PriceAndParamGreek, elworthy_codegen::CodegenError> {
-    assert_eq!(
-        params.len(),
-        2,
-        "GBM expects params = [r, sigma] (length 2, got {})",
-        params.len()
-    );
-    assert!(
-        param_index < 2,
-        "GBM param_index must be 0 (r) or 1 (sigma)"
-    );
+    check_runtime(params, &[x0], horizon, n_steps, n_paths)?;
+    if params.len() != 2 || param_index >= 2 || params[1] <= 0.0 || x0 <= 0.0 {
+        return Err(CodegenError::RuntimeInput(
+            "GBM requires x0>0, r and sigma>0, and rho/vega index",
+        ));
+    }
+    if payoff.vars().contains(&Var::Param(param_index)) {
+        return Err(CodegenError::RuntimeInput(
+            "terminal score estimator requires payoff independent of selected parameter",
+        ));
+    }
     let sigma = params[1];
-    assert!(sigma > 0.0, "sigma must be positive");
-
+    let r = params[0];
     let shape = KernelShape {
         n_state: 1,
         n_params: params.len(),
         n_dw: 0,
     };
-    let mu_expr = Expr::param(0) * Expr::state(0);
-    let sig_expr = Expr::param(1) * Expr::state(0);
-    let mu_k = ScalarKernel::compile(&mu_expr, shape)?;
-    let sig_k = ScalarKernel::compile(&sig_expr, shape)?;
     let pay_k = ScalarKernel::compile(payoff, shape)?;
 
     let dt = horizon / n_steps as f64;
@@ -194,18 +234,13 @@ pub fn gbm_malliavin_param_greek(
     let mut state = [0.0f64; 1];
 
     for _ in 0..n_paths {
-        state[0] = x0;
         let mut w_total = 0.0;
-        let mut t = 0.0;
         for _ in 0..n_steps {
             let z: f64 = StandardNormal.sample(&mut rng);
             let dw = sqrt_dt * z;
             w_total += dw;
-            let mu_v = mu_k.call(&state, params, t, &[]);
-            let sig_v = sig_k.call(&state, params, t, &[]);
-            state[0] += mu_v * dt + sig_v * dw;
-            t += dt;
         }
+        state[0] = x0 * ((r - 0.5 * sigma * sigma) * horizon + sigma * w_total).exp();
         let f = pay_k.call(&state, params, horizon, &[]);
         let pi = match param_index {
             0 => w_total / sigma,
@@ -251,6 +286,7 @@ pub fn milstein_scalar_jit(
     n_paths: usize,
     seed: u64,
 ) -> Result<Estimate, elworthy_codegen::CodegenError> {
+    check_runtime(params, &[x0], horizon, n_steps, n_paths)?;
     let dsig = simplify(&diff(sigma, &Var::State(0)));
     let shape = KernelShape {
         n_state: 1,
@@ -308,6 +344,7 @@ pub fn euler_scalar_jit_cached(
     n_paths: usize,
     seed: u64,
 ) -> Result<Estimate, elworthy_codegen::CodegenError> {
+    check_runtime(params, &[x0], horizon, n_steps, n_paths)?;
     let shape = KernelShape {
         n_state: 1,
         n_params: params.len(),
@@ -375,13 +412,16 @@ pub fn euler_scalar_jit_delta_bel_parallel(
     seed: u64,
     n_chunks: usize,
 ) -> Result<PriceAndDelta, elworthy_codegen::CodegenError> {
+    check_runtime(params, &[x0], horizon, n_steps, n_paths)?;
+    check_scale(horizon, sigma_at_x0)?;
     use rayon::prelude::*;
 
     let n_chunks = if n_chunks == 0 {
         rayon::current_num_threads().max(1)
     } else {
         n_chunks
-    };
+    }
+    .min(n_paths);
     let base = n_paths / n_chunks;
     let rem = n_paths % n_chunks;
 
@@ -497,6 +537,8 @@ pub fn euler_scalar_jit_delta_bel_antithetic(
     n_pairs: usize,
     seed: u64,
 ) -> Result<PriceAndDelta, elworthy_codegen::CodegenError> {
+    check_runtime(params, &[x0], horizon, n_steps, n_pairs)?;
+    check_scale(horizon, sigma_at_x0)?;
     let shape = KernelShape {
         n_state: 1,
         n_params: params.len(),
@@ -604,6 +646,8 @@ pub fn euler_scalar_jit_delta_bel(
     n_paths: usize,
     seed: u64,
 ) -> Result<PriceAndDelta, elworthy_codegen::CodegenError> {
+    check_runtime(params, &[x0], horizon, n_steps, n_paths)?;
+    check_scale(horizon, sigma_at_x0)?;
     let shape = KernelShape {
         n_state: 1,
         n_params: params.len(),
@@ -684,6 +728,7 @@ pub fn euler_scalar_jit_delta_tangent(
     n_paths: usize,
     seed: u64,
 ) -> Result<PriceAndDelta, elworthy_codegen::CodegenError> {
+    check_runtime(params, &[x0], horizon, n_steps, n_paths)?;
     let state_var = Var::State(0);
     let dmu = simplify(&diff(mu, &state_var));
     let dsigma = simplify(&diff(sigma, &state_var));
@@ -724,7 +769,12 @@ pub fn euler_scalar_jit_delta_tangent(
             let dmu_v = dmu_k.call(&state, params, t, &[]);
             let dsig_v = dsig_k.call(&state, params, t, &[]);
 
-            // Accumulate the weight integrand at the pre-update point.
+            // Accumulate only when the diffusion admits this score.
+            if sig_v == 0.0 || !sig_v.is_finite() {
+                return Err(CodegenError::RuntimeInput(
+                    "zero or nonfinite diffusion in tangent BEL",
+                ));
+            }
             pi += inv_t * (y / sig_v) * dw;
 
             // Advance X and Y with the same dW increment.
@@ -790,7 +840,11 @@ pub fn euler_scalar_jit_param_greek(
     n_paths: usize,
     seed: u64,
 ) -> Result<PriceAndParamGreek, elworthy_codegen::CodegenError> {
+    check_runtime(params, &[x0], horizon, n_steps, n_paths)?;
     let state_var = Var::State(0);
+    if param_index as usize >= params.len() {
+        return Err(CodegenError::RuntimeInput("parameter index out of range"));
+    }
     let theta_var = Var::Param(param_index);
 
     let dmu_dx = simplify(&diff(mu, &state_var));
@@ -798,6 +852,7 @@ pub fn euler_scalar_jit_param_greek(
     let dmu_dth = simplify(&diff(mu, &theta_var));
     let dsig_dth = simplify(&diff(sigma, &theta_var));
     let dpay_dx = simplify(&diff(payoff, &state_var));
+    let dpay_dth = simplify(&diff(payoff, &theta_var));
 
     let shape = KernelShape {
         n_state: 1,
@@ -812,6 +867,7 @@ pub fn euler_scalar_jit_param_greek(
     let dsig_dth_k = ScalarKernel::compile(&dsig_dth, shape)?;
     let pay_k = ScalarKernel::compile(payoff, shape)?;
     let dpay_dx_k = ScalarKernel::compile(&dpay_dx, shape)?;
+    let dpay_dth_k = ScalarKernel::compile(&dpay_dth, shape)?;
 
     let dt = horizon / n_steps as f64;
     let sqrt_dt = dt.sqrt();
@@ -847,7 +903,7 @@ pub fn euler_scalar_jit_param_greek(
         }
         let f = pay_k.call(&state, params, horizon, &[]);
         let df = dpay_dx_k.call(&state, params, horizon, &[]);
-        let greek_sample = df * z;
+        let greek_sample = df * z + dpay_dth_k.call(&state, params, horizon, &[]);
         sum_price += f;
         sum_price_sq += f * f;
         sum_greek += greek_sample;
@@ -861,6 +917,8 @@ pub fn euler_scalar_jit_param_greek(
     })
 }
 
+const PROJECTION_FLOOR: f64 = 1e-10;
+
 /// Multi-dimensional SDE system for Heston, basket options and other
 /// coupled diffusions.
 ///
@@ -872,10 +930,9 @@ pub struct MultiSde {
     pub mu: Vec<Expr>,
     pub sigma: Vec<Vec<Expr>>,
     pub payoff: Expr,
-    /// State components the driver clamps to `max(x, 0.0)` after each Euler
-    /// step. CIR and Heston variance processes use this full-truncation
-    /// scheme, which avoids `sqrt(v) = NaN` when Euler produces a negative
-    /// variance.
+    /// State components projected to max(x, 1e-10) initially and after
+    /// each step, so sigma derivatives at sqrt(v) stay defined. This is a
+    /// projected Euler approximation, not an exact CIR/Heston scheme.
     pub nonneg_state: Vec<usize>,
 }
 
@@ -889,6 +946,9 @@ impl MultiSde {
     fn validate(&self) -> Result<(), String> {
         let n = self.n_state();
         let m = self.n_dw();
+        if n == 0 || self.nonneg_state.iter().any(|&i| i >= n) {
+            return Err("empty state or invalid nonnegative index".into());
+        }
         if self.sigma.len() != n {
             return Err(format!(
                 "sigma has {} rows but mu has {n} components",
@@ -930,10 +990,14 @@ pub fn euler_multi_jit(
     n_paths: usize,
     seed: u64,
 ) -> Result<Estimate, elworthy_codegen::CodegenError> {
-    sde.validate().expect("MultiSde dimensions inconsistent");
+    check_runtime(params, x0, horizon, n_steps, n_paths)?;
+    sde.validate()
+        .map_err(|_| CodegenError::RuntimeInput("MultiSde dimensions inconsistent"))?;
     let n_state = sde.n_state();
     let n_dw = sde.n_dw();
-    assert_eq!(x0.len(), n_state, "x0 length must equal n_state");
+    if x0.len() != n_state {
+        return Err(CodegenError::RuntimeInput("x0 length must equal n_state"));
+    }
 
     let shape = KernelShape {
         n_state,
@@ -965,10 +1029,14 @@ pub fn euler_multi_jit(
 
     let mut state = vec![0.0f64; n_state];
     let mut drift = vec![0.0f64; n_state];
+    let mut state_next = vec![0.0f64; n_state];
     let mut dw = vec![0.0f64; n_dw];
 
     for _ in 0..n_paths {
         state.copy_from_slice(x0);
+        for &idx in &sde.nonneg_state {
+            state[idx] = state[idx].max(PROJECTION_FLOOR);
+        }
         let mut t = 0.0;
         for _ in 0..n_steps {
             for d in dw.iter_mut() {
@@ -984,13 +1052,12 @@ pub fn euler_multi_jit(
                     let sig_ij = sigma_kernels[i][j].call(&state, params, t, &[]);
                     inc += sig_ij * *dw_j;
                 }
-                state[i] += inc;
+                state_next[i] = state[i] + inc;
             }
+            state.copy_from_slice(&state_next);
             for &idx in &sde.nonneg_state {
-                if let Some(s) = state.get_mut(idx) {
-                    if *s < 0.0 {
-                        *s = 0.0;
-                    }
+                if state[idx] < PROJECTION_FLOOR {
+                    state[idx] = PROJECTION_FLOOR;
                 }
             }
             t += dt;
@@ -1032,11 +1099,17 @@ pub fn euler_multi_jit_pathwise_delta(
     n_paths: usize,
     seed: u64,
 ) -> Result<PriceAndDelta, elworthy_codegen::CodegenError> {
-    sde.validate().expect("MultiSde dimensions inconsistent");
+    check_runtime(params, x0, horizon, n_steps, n_paths)?;
+    sde.validate()
+        .map_err(|_| CodegenError::RuntimeInput("MultiSde dimensions inconsistent"))?;
     let n_state = sde.n_state();
     let n_dw = sde.n_dw();
-    assert_eq!(x0.len(), n_state, "x0 length must equal n_state");
-    assert!((delta_index as usize) < n_state, "delta_index out of range");
+    if x0.len() != n_state {
+        return Err(CodegenError::RuntimeInput("x0 length must equal n_state"));
+    }
+    if delta_index as usize >= n_state {
+        return Err(CodegenError::RuntimeInput("delta index out of range"));
+    }
 
     let shape = KernelShape {
         n_state,
@@ -1116,6 +1189,12 @@ pub fn euler_multi_jit_pathwise_delta(
         for (i, yi) in y.iter_mut().enumerate() {
             *yi = if i as u32 == delta_index { 1.0 } else { 0.0 };
         }
+        for &idx in &sde.nonneg_state {
+            if state[idx] <= PROJECTION_FLOOR {
+                state[idx] = PROJECTION_FLOOR;
+                y[idx] = 0.0;
+            }
+        }
         let mut t = 0.0;
         for _ in 0..n_steps {
             for d in dw.iter_mut() {
@@ -1159,15 +1238,12 @@ pub fn euler_multi_jit_pathwise_delta(
             }
             state.copy_from_slice(&state_next);
             y.copy_from_slice(&y_next);
-            // The pathwise tangent flow needs a strictly positive floor
-            // (Heston sigma' contains 1/sqrt(v), which diverges at v = 0).
-            // Components in nonneg_state take a small epsilon floor.
-            const EPS: f64 = 1e-10;
+            // Derivative of the same projected Euler map: flat branch has
+            // zero tangent; choose zero at the nondifferentiable threshold.
             for &idx in &sde.nonneg_state {
-                if let Some(s) = state.get_mut(idx) {
-                    if *s < EPS {
-                        *s = EPS;
-                    }
+                if state[idx] <= PROJECTION_FLOOR {
+                    state[idx] = PROJECTION_FLOOR;
+                    y[idx] = 0.0;
                 }
             }
             t += dt;
@@ -1193,8 +1269,12 @@ pub fn euler_multi_jit_pathwise_delta(
 pub(crate) fn finalise(sum: f64, sum_sq: f64, n_paths: usize) -> Estimate {
     let n = n_paths as f64;
     let mean = sum / n;
-    let var = (sum_sq / n - mean * mean).max(0.0);
-    let stderr = (var / n).sqrt();
+    let var = sum_sq / n - mean * mean;
+    let stderr = if n_paths < 2 || !var.is_finite() {
+        f64::NAN
+    } else {
+        (var.max(0.0) / (n - 1.0)).sqrt()
+    };
     Estimate {
         mean,
         stderr,
@@ -1220,6 +1300,7 @@ pub fn euler_scalar_simd(
     n_paths: usize,
     seed: u64,
 ) -> Result<Estimate, elworthy_codegen::CodegenError> {
+    check_runtime(params, &[x0], horizon, n_steps, n_paths)?;
     const LANES: usize = VectorKernel::LANES;
     let shape = KernelShape {
         n_state: 1,
@@ -1231,7 +1312,9 @@ pub fn euler_scalar_simd(
     let pay_k = VectorKernel::compile(payoff, shape)?;
 
     let n_batches = n_paths.div_ceil(LANES);
-    let effective_paths = n_batches * LANES;
+    let effective_paths = n_batches
+        .checked_mul(LANES)
+        .ok_or(CodegenError::RuntimeInput("SIMD path count overflow"))?;
 
     let dt = horizon / n_steps as f64;
     let sqrt_dt = dt.sqrt();

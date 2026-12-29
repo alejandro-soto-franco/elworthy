@@ -21,6 +21,16 @@ pub enum CodegenError {
     Module(String),
     #[error("isa construction failed: {0}")]
     Isa(String),
+    #[error("kernel layout exceeds the signed byte-offset domain: {kind} count {count}, stride {stride}")]
+    LayoutOverflow {
+        kind: &'static str,
+        count: usize,
+        stride: usize,
+    },
+    #[error("unsupported variable: {0}")]
+    UnsupportedVariable(&'static str),
+    #[error("invalid runtime argument: {0}")]
+    RuntimeInput(&'static str),
     #[error("expression references {kind} index {idx} beyond declared shape {max}")]
     ShapeOverflow {
         kind: &'static str,
@@ -53,6 +63,7 @@ pub struct ScalarKernel {
 impl ScalarKernel {
     /// JIT-compile `expr` into a callable kernel.
     pub fn compile(expr: &Expr, shape: KernelShape) -> Result<Self, CodegenError> {
+        validate_layout(&shape, 1)?;
         validate_shape(expr, &shape)?;
 
         let mut flag_builder = settings::builder();
@@ -216,6 +227,8 @@ pub enum LengthError {
     State { expected: usize, got: usize },
     #[error("params length mismatch: expected {expected}, got {got}")]
     Params { expected: usize, got: usize },
+    #[error("output length mismatch: expected at least {expected}, got {got}")]
+    Output { expected: usize, got: usize },
     #[error("dw length mismatch: expected {expected}, got {got}")]
     DW { expected: usize, got: usize },
 }
@@ -291,62 +304,74 @@ fn lower_pow(b: &mut FunctionBuilder, base: Value, n: i32) -> Value {
     if n == 0 {
         return b.ins().f64const(1.0);
     }
-    let abs = n.unsigned_abs();
-    let mut acc = base;
-    for _ in 1..abs {
-        acc = b.ins().fmul(acc, base);
+    let mut exp = n.unsigned_abs();
+    let one = b.ins().f64const(1.0);
+    let mut factor = if n < 0 { b.ins().fdiv(one, base) } else { base };
+    let mut acc = one;
+    // At most 32 squarings and 32 multiplies even for i32::MIN.
+    while exp != 0 {
+        if exp & 1 != 0 {
+            acc = b.ins().fmul(acc, factor);
+        }
+        exp >>= 1;
+        if exp != 0 {
+            factor = b.ins().fmul(factor, factor);
+        }
     }
-    if n < 0 {
-        let one = b.ins().f64const(1.0);
-        b.ins().fdiv(one, acc)
-    } else {
-        acc
-    }
+    acc
 }
 
-fn validate_shape(expr: &Expr, shape: &KernelShape) -> Result<(), CodegenError> {
-    match expr {
-        Expr::Const(_) => Ok(()),
-        Expr::Var(Var::State(i)) => {
-            if (*i as usize) >= shape.n_state {
-                Err(CodegenError::ShapeOverflow {
-                    kind: "state",
-                    idx: *i,
-                    max: shape.n_state,
-                })
-            } else {
-                Ok(())
-            }
+pub(crate) fn validate_layout(shape: &KernelShape, lanes: usize) -> Result<(), CodegenError> {
+    for (kind, count, stride) in [
+        ("state", shape.n_state, 8 * lanes),
+        ("param", shape.n_params, 8),
+        ("dw", shape.n_dw, 8 * lanes),
+    ] {
+        // Keep every byte offset and the entire slice length in the signed
+        // immediate range, including the width of the last scalar/SIMD load.
+        if count > i32::MAX as usize / stride {
+            return Err(CodegenError::LayoutOverflow {
+                kind,
+                count,
+                stride,
+            });
         }
-        Expr::Var(Var::Param(i)) => {
-            if (*i as usize) >= shape.n_params {
-                Err(CodegenError::ShapeOverflow {
-                    kind: "param",
-                    idx: *i,
-                    max: shape.n_params,
-                })
-            } else {
-                Ok(())
-            }
-        }
-        Expr::Var(Var::DW(i)) => {
-            if (*i as usize) >= shape.n_dw {
-                Err(CodegenError::ShapeOverflow {
-                    kind: "dw",
-                    idx: *i,
-                    max: shape.n_dw,
-                })
-            } else {
-                Ok(())
-            }
-        }
-        Expr::Var(_) => Ok(()),
-        Expr::Add(a, b) | Expr::Mul(a, b) => {
-            validate_shape(a, shape)?;
-            validate_shape(b, shape)
-        }
-        Expr::Pow(a, _) | Expr::Fun(_, a) => validate_shape(a, shape),
     }
+    Ok(())
+}
+
+pub(crate) fn validate_shape(expr: &Expr, shape: &KernelShape) -> Result<(), CodegenError> {
+    let mut pending = vec![(expr, 0usize)];
+    let mut visited = 0usize;
+    while let Some((e, depth)) = pending.pop() {
+        visited += 1;
+        if depth >= 256 || visited > 100_000 {
+            return Err(CodegenError::RuntimeInput(
+                "expression exceeds compiler limits",
+            ));
+        }
+        match e {
+            Expr::Const(_) | Expr::Var(Var::Time) => (),
+            Expr::Var(Var::Weight) => return Err(CodegenError::UnsupportedVariable("weight")),
+            Expr::Var(v) => {
+                let (kind, idx, max) = match *v {
+                    Var::State(i) => ("state", i, shape.n_state),
+                    Var::Param(i) => ("param", i, shape.n_params),
+                    Var::DW(i) => ("dw", i, shape.n_dw),
+                    _ => unreachable!(),
+                };
+                if idx as usize >= max {
+                    return Err(CodegenError::ShapeOverflow { kind, idx, max });
+                }
+            }
+            Expr::Add(a, b) | Expr::Mul(a, b) => {
+                pending.push((a, depth + 1));
+                pending.push((b, depth + 1));
+            }
+            Expr::Pow(a, _) | Expr::Fun(_, a) => pending.push((a, depth + 1)),
+        }
+    }
+    Ok(())
 }
 
 // libm trampolines with fixed extern symbol names for lookup by string.

@@ -24,7 +24,12 @@ pub fn diff(expr: &Expr, wrt: &Var) -> Expr {
                 return Expr::c(0.0);
             }
             let n_f = *n as f64;
-            Expr::c(n_f) * (**a).clone().pow(n - 1) * diff(a, wrt)
+            let power = if let Some(m) = n.checked_sub(1) {
+                (**a).clone().pow(m)
+            } else {
+                (**a).clone().pow(*n) * (**a).clone().pow(-1)
+            };
+            Expr::c(n_f) * power * diff(a, wrt)
         }
         Expr::Fun(f, a) => {
             let da = diff(a, wrt);

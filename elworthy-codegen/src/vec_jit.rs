@@ -19,7 +19,7 @@
 //! symbol and reassembled into an F64X2. `Sqrt` uses the native CLIF
 //! vector op.
 
-use crate::jit::{CodegenError, KernelShape, LengthError};
+use crate::jit::{validate_layout, validate_shape, CodegenError, KernelShape, LengthError};
 use cranelift::prelude::*;
 use cranelift_jit::{JITBuilder, JITModule};
 use cranelift_module::{Linkage, Module};
@@ -45,6 +45,7 @@ impl VectorKernel {
     /// All `Fun` variants are supported. Transcendentals run per lane
     /// through libm, as in the scalar kernel.
     pub fn compile(expr: &Expr, shape: KernelShape) -> Result<Self, CodegenError> {
+        validate_layout(&shape, N_LANES)?;
         validate_shape(expr, &shape)?;
 
         let mut flag_builder = settings::builder();
@@ -131,7 +132,7 @@ impl VectorKernel {
             };
 
             let result = lower_vec(&mut builder, expr, &lctx);
-            builder.ins().store(MemFlags::trusted(), result, out_ptr, 0);
+            builder.ins().store(MemFlags::new(), result, out_ptr, 0);
             builder.ins().return_(&[]);
             builder.finalize();
         }
@@ -195,7 +196,12 @@ impl VectorKernel {
                 got: dw.len(),
             });
         }
-        assert!(out.len() >= N_LANES, "out buffer too small");
+        if out.len() < N_LANES {
+            return Err(LengthError::Output {
+                expected: N_LANES,
+                got: out.len(),
+            });
+        }
         // SAFETY: lengths checked; pointers valid.
         unsafe {
             (self.func)(
@@ -246,19 +252,19 @@ fn lower_vec(b: &mut FunctionBuilder, e: &Expr, ctx: &VecCtx) -> Value {
         Expr::Var(Var::State(i)) => {
             let offset = (*i as i32) * 16; // 2 lanes * 8 bytes
             b.ins()
-                .load(types::F64X2, MemFlags::trusted(), ctx.state_ptr, offset)
+                .load(types::F64X2, MemFlags::new(), ctx.state_ptr, offset)
         }
         Expr::Var(Var::Param(i)) => {
             let offset = (*i as i32) * 8;
             let scalar = b
                 .ins()
-                .load(types::F64, MemFlags::trusted(), ctx.params_ptr, offset);
+                .load(types::F64, MemFlags::new(), ctx.params_ptr, offset);
             b.ins().splat(types::F64X2, scalar)
         }
         Expr::Var(Var::DW(i)) => {
             let offset = (*i as i32) * 16;
             b.ins()
-                .load(types::F64X2, MemFlags::trusted(), ctx.dw_ptr, offset)
+                .load(types::F64X2, MemFlags::new(), ctx.dw_ptr, offset)
         }
         Expr::Add(a, bx) => {
             let av = lower_vec(b, a, ctx);
@@ -304,63 +310,21 @@ fn lower_pow_vec(b: &mut FunctionBuilder, base: Value, n: i32) -> Value {
         let one = b.ins().f64const(1.0);
         return b.ins().splat(types::F64X2, one);
     }
-    let abs = n.unsigned_abs();
-    let mut acc = base;
-    for _ in 1..abs {
-        acc = b.ins().fmul(acc, base);
+    let mut exp = n.unsigned_abs();
+    let scalar = b.ins().f64const(1.0);
+    let one = b.ins().splat(types::F64X2, scalar);
+    let mut factor = if n < 0 { b.ins().fdiv(one, base) } else { base };
+    let mut acc = one;
+    while exp != 0 {
+        if exp & 1 != 0 {
+            acc = b.ins().fmul(acc, factor);
+        }
+        exp >>= 1;
+        if exp != 0 {
+            factor = b.ins().fmul(factor, factor);
+        }
     }
-    if n < 0 {
-        let one = b.ins().f64const(1.0);
-        let one_v = b.ins().splat(types::F64X2, one);
-        b.ins().fdiv(one_v, acc)
-    } else {
-        acc
-    }
-}
-
-fn validate_shape(expr: &Expr, shape: &KernelShape) -> Result<(), CodegenError> {
-    match expr {
-        Expr::Const(_) => Ok(()),
-        Expr::Var(Var::State(i)) => {
-            if (*i as usize) >= shape.n_state {
-                Err(CodegenError::ShapeOverflow {
-                    kind: "state",
-                    idx: *i,
-                    max: shape.n_state,
-                })
-            } else {
-                Ok(())
-            }
-        }
-        Expr::Var(Var::Param(i)) => {
-            if (*i as usize) >= shape.n_params {
-                Err(CodegenError::ShapeOverflow {
-                    kind: "param",
-                    idx: *i,
-                    max: shape.n_params,
-                })
-            } else {
-                Ok(())
-            }
-        }
-        Expr::Var(Var::DW(i)) => {
-            if (*i as usize) >= shape.n_dw {
-                Err(CodegenError::ShapeOverflow {
-                    kind: "dw",
-                    idx: *i,
-                    max: shape.n_dw,
-                })
-            } else {
-                Ok(())
-            }
-        }
-        Expr::Var(_) => Ok(()),
-        Expr::Add(a, b) | Expr::Mul(a, b) => {
-            validate_shape(a, shape)?;
-            validate_shape(b, shape)
-        }
-        Expr::Pow(a, _) | Expr::Fun(_, a) => validate_shape(a, shape),
-    }
+    acc
 }
 
 extern "C" fn sym_exp(x: f64) -> f64 {

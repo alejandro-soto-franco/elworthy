@@ -77,7 +77,32 @@ impl DiskCache {
             ));
         }
         let expr = serial::read_expr(&mut f)?;
+        let mut trailing = [0u8; 1];
+        if expr_hash(&expr) != target_hash || io::Read::read(&mut f, &mut trailing)? != 0 {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cache identity or trailing bytes",
+            ));
+        }
         Ok(Some(expr))
+    }
+
+    /// Load by exact AST bytes, not by the non-cryptographic hash alone.
+    pub fn load_exact(&self, expected: &Expr) -> io::Result<Option<Expr>> {
+        let Some(found) = self.load_by_hash(expr_hash(expected))? else {
+            return Ok(None);
+        };
+        let mut left = Vec::new();
+        let mut right = Vec::new();
+        serial::write_expr(&mut left, expected)?;
+        serial::write_expr(&mut right, &found)?;
+        if left != right {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "cache expression mismatch",
+            ));
+        }
+        Ok(Some(found))
     }
 
     /// Remove every `.ast` file under the cache root.
