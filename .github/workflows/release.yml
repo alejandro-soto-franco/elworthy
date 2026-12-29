@@ -1,6 +1,13 @@
 name: Release
 
 on:
+  workflow_dispatch:
+    inputs:
+      publish_verified:
+        description: Publish only the independently qualified 0.1.4 Linux wheel
+        type: boolean
+        required: true
+        default: false
   push:
     tags:
       - "v*"
@@ -11,6 +18,7 @@ permissions:
 
 jobs:
   linux:
+    if: github.event_name == 'push'
     name: Build Linux wheels (${{ matrix.target }})
     runs-on: ubuntu-latest
     strategy:
@@ -30,6 +38,7 @@ jobs:
           path: dist
 
   macos:
+    if: github.event_name == 'push'
     name: Build macOS wheels (${{ matrix.target }})
     runs-on: macos-latest
     strategy:
@@ -48,6 +57,7 @@ jobs:
           path: dist
 
   windows:
+    if: github.event_name == 'push'
     name: Build Windows wheels (x86_64)
     runs-on: windows-latest
     steps:
@@ -63,6 +73,7 @@ jobs:
           path: dist
 
   sdist:
+    if: github.event_name == 'push'
     name: Build source distribution
     runs-on: ubuntu-latest
     steps:
@@ -77,6 +88,7 @@ jobs:
           path: dist
 
   publish:
+    if: github.event_name == 'push'
     name: Publish to PyPI + create GitHub Release
     runs-on: ubuntu-latest
     needs: [linux, macos, windows, sdist]
@@ -96,3 +108,38 @@ jobs:
         with:
           files: dist/*
           generate_release_notes: true
+
+
+  verified_linux_wheel:
+    name: Publish the exact qualified 0.1.4 Linux wheel
+    if: github.event_name == 'workflow_dispatch' && inputs.publish_verified
+    runs-on: ubuntu-latest
+    environment:
+      name: pypi
+      url: https://pypi.org/project/elworthy/
+    permissions:
+      contents: read
+      id-token: write
+    steps:
+      - name: Download and authenticate the qualified release artifact
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          set -euo pipefail
+          mkdir dist
+          gh release download elworthy-verified-dec29 --repo "${GITHUB_REPOSITORY}" \
+            --pattern 'elworthy-0.1.4-cp310-abi3-manylinux_2_28_x86_64.whl' --dir dist
+          cd dist
+          printf '%s  %s\n' '521c676bfd285d070d27518c52e9c407daa5d93dd3c6c9c8a88d915e05f901cd' 'elworthy-0.1.4-cp310-abi3-manylinux_2_28_x86_64.whl' | sha256sum -c -
+          python - <<'PYVERIFY'
+          from pathlib import Path
+          import zipfile, email
+          wheel = next(Path('.').glob('*.whl'))
+          assert wheel.name == 'elworthy-0.1.4-cp310-abi3-manylinux_2_28_x86_64.whl'
+          with zipfile.ZipFile(wheel) as z:
+              metadata = email.message_from_bytes(z.read('elworthy-0.1.4.dist-info/METADATA'))
+              assert metadata['Name'] == 'elworthy' and metadata['Version'] == '0.1.4'
+              assert b'Tag: cp310-abi3-manylinux_2_28_x86_64' in z.read('elworthy-0.1.4.dist-info/WHEEL')
+          PYVERIFY
+      - name: Publish exact verified bytes
+        uses: pypa/gh-action-pypi-publish@release/v1
