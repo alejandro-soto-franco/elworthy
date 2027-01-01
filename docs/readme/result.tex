@@ -1,0 +1,45 @@
+% Source: https://github.com/alejandro-soto-franco/elworthy/blob/df9366f0b478f1ad638f1c769ea90f556baf2b8a/BENCHMARK.md#cross-validation
+% From this folder, run:
+% pdflatex -halt-on-error result.tex
+% pdftocairo -png -singlefile -r 300 result.pdf result
+\documentclass[12pt,tikz,border=0pt]{standalone}
+\usepackage{amsmath,amssymb}
+\usepackage{xcolor}
+\usepackage{pgfplots}
+\pgfplotsset{compat=1.18}
+\definecolor{ResearchBlue}{HTML}{2F5D9E}
+\definecolor{ResearchOrange}{HTML}{C0662B}
+\definecolor{ResearchGreen}{HTML}{3C8D5A}
+\definecolor{ResearchRed}{HTML}{A8322D}
+\definecolor{ResearchGrid}{HTML}{E5E7EA}
+\newcommand{\ResearchFigureFont}{\fontencoding{OT1}\fontfamily{cmr}\selectfont}
+
+\begin{document}
+\begin{tikzpicture}[x=1pt,y=1pt,every node/.style={font=\ResearchFigureFont\normalsize,text=black,inner sep=0pt},
+  bluecurve/.style={draw=ResearchBlue,line width=1.45pt},
+  redcurve/.style={draw=ResearchOrange,line width=1.45pt,dash pattern=on 5pt off 3pt},
+  mesh/.style={draw=ResearchGrid,line width=.6pt},axisline/.style={draw=black,line width=.65pt}]
+\fill[white] (0,0) rectangle (320,225);
+\node[font=\ResearchFigureFont\large\bfseries] at (160,208) {Call price and delta against Black--Scholes};
+\node at (160,189) {$200{,}000$ Milstein paths $\cdot$ $512$ steps per path};
+
+% Differences in units of the reported Monte Carlo standard errors.
+\pgfmathsetmacro{\pricegap}{499/329}
+\pgfmathsetmacro{\deltagap}{(6377-6368)/33}
+\foreach \i in {-1,0,1,2,3}{
+  \draw[mesh] ({120+45*\i},52)--++(0,109);
+  \node at ({120+45*\i},40) {$\i$};
+}
+\draw[axisline] (68,52)--(268,52);
+\draw[black,dashed] (120,52)--(120,161);
+\node[anchor=west] at (111,171) {Analytic value};
+\foreach \y/\label/\gap in {136/Price/\pricegap,82/Delta/\deltagap}{
+ \node[anchor=east] at (60,\y) {\label};
+ \draw[bluecurve,|-|] ({120+45*\gap-45},\y)--++(90,0);
+ \fill[ResearchBlue] ({120+45*\gap},\y) circle (3.8);
+ \node[anchor=west] at (272,\y) {$+\pgfmathprintnumber[fixed,precision=2]{\gap}$};
+}
+\node at (160,17) {Estimate minus analytic value (standard errors)};
+
+\end{tikzpicture}
+\end{document}

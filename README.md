@@ -1,14 +1,18 @@
 # elworthy
 
-[![CI](https://github.com/alejandro-soto-franco/elworthy/actions/workflows/ci.yml/badge.svg)](https://github.com/alejandro-soto-franco/elworthy/actions/workflows/ci.yml)
-[![crates.io](https://img.shields.io/crates/v/elworthy.svg)](https://crates.io/crates/elworthy)
-[![PyPI](https://img.shields.io/pypi/v/elworthy.svg)](https://pypi.org/project/elworthy/)
-[![docs.rs](https://docs.rs/elworthy/badge.svg)](https://docs.rs/elworthy)
-[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+![Rust · Monte Carlo](https://img.shields.io/badge/Rust-Monte%20Carlo-26675f?style=flat-square)
 
-elworthy is the sensitivity backend of [Kunita](https://github.com/alejandro-soto-franco/kunita), the author’s computational stochastic-analysis library. Legacy package names remain supported.
+Elworthy computes a Malliavin weight for each simulated path. In Python you can reuse those weights with different NumPy, PyTorch or JAX payoffs to estimate sensitivities without perturbing the inputs.
 
-elworthy is a Rust JIT compiler for Bismut–Elworthy–Li (BEL) formulas. It estimates Monte Carlo Greeks on non-stationary SDEs without bumping the inputs. The Python package (`pip install elworthy`) returns per-path Malliavin weights as NumPy arrays for composition with NumPy, PyTorch or JAX payoffs.
+This is the sensitivity library used by [Kunita](https://github.com/alejandro-soto-franco/kunita). Install it with `pip install elworthy`. Existing package names still work.
+
+[Install](#install) · [Status](#status)
+
+<img src="docs/readme/result.png" width="610" alt="Monte Carlo estimates exceed the analytical values by 1.52 standard errors for the call price and 0.27 for delta.">
+
+Each bar spans one standard error on either side of each estimate. The [European call test](BENCHMARK.md#cross-validation) reports the estimates and analytical values at the precision used here. [Figure source](docs/readme/result.tex)
+
+## Sensitivity formula
 
 The package is named after K. David Elworthy, co-author of the Bismut–Elworthy–Li integration-by-parts formula:
 
@@ -19,6 +23,17 @@ $$
 
 Given a symbolic SDE, elworthy differentiates the coefficients symbolically and synthesises the Malliavin weight for the requested Greek. It then lowers the inner-loop body (state update, weight accumulation and payoff) to one Cranelift kernel. Each SIMD lane runs one Monte Carlo path.
 
+<details>
+<summary>Packages, documentation and build status</summary>
+
+[![CI](https://github.com/alejandro-soto-franco/elworthy/actions/workflows/ci.yml/badge.svg)](https://github.com/alejandro-soto-franco/elworthy/actions/workflows/ci.yml)
+[![crates.io](https://img.shields.io/crates/v/elworthy.svg)](https://crates.io/crates/elworthy)
+[![PyPI](https://img.shields.io/pypi/v/elworthy.svg)](https://pypi.org/project/elworthy/)
+[![docs.rs](https://docs.rs/elworthy/badge.svg)](https://docs.rs/elworthy)
+[![license](https://img.shields.io/badge/license-Apache--2.0-blue.svg)](LICENSE)
+
+</details>
+
 ## Comparison with Numba
 
 Numba `@njit` accelerates general Python loops. The table lists where elworthy differs.
@@ -26,7 +41,7 @@ Numba `@njit` accelerates general Python loops. The table lists where elworthy d
 | Property | Numba pathwise | elworthy BEL |
 |---|---|---|
 | Smooth payoff delta (call) | correct, fast | correct, similar speed |
-| Terminal digital delta | returns 0 (Dirac in `f'`) | terminal digital examples checked against an analytic value; discretized BEL has bias |
+| Terminal digital delta | returns 0 (Dirac in `f'`) | terminal digital examples checked against an analytic value; discretised BEL has bias |
 | Weight derivation | user writes the integrator | symbolic synthesis from the SDE |
 | Output type | Numba arrays | plain NumPy, so arrays can be used in Torch and JAX (this alone does not differentiate simulated weights) |
 
